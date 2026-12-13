@@ -1,5 +1,5 @@
 // Package mobile is the gomobile facade the Android app links against
-// (`gomobile bind -target=android ./internal/mobile`). It runs the same Hub
+// (`gomobile bind -target=android ./mobile`). It runs the same Hub
 // and agent as the desktop binary inside the app's foreground service.
 //
 // gomobile only exports simple types, so structured values cross as JSON

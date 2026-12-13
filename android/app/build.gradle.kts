@@ -1,5 +1,5 @@
 // The Go core (Hub + agent) comes in as libs/rouse.aar, built with:
-//   gomobile bind -target=android/arm64,android/arm -androidapi 26 -javapkg dev.rouse.core -o android/app/libs/rouse.aar ./internal/mobile
+//   gomobile bind -target=android/arm64,android/arm -androidapi 26 -javapkg dev.rouse.core -o android/app/libs/rouse.aar ./mobile
 // (`make android` does both steps.)
 plugins {
     id("com.android.application")
