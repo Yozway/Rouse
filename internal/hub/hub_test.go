@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -131,9 +132,15 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn.WriteJSON(map[string]any{"t": "resize", "cols": 80, "rows": 24})
-	conn.WriteMessage(websocket.BinaryMessage, []byte("echo rouse-$((6*7))\n"))
+	// The typed line must not itself contain "rouse-42", so the shell has to
+	// compute it. Windows ignores shell=sh and opens PowerShell.
+	cmd := "echo rouse-$((6*7))\n"
+	if runtime.GOOS == "windows" {
+		cmd = "Write-Output (\"rouse-\" + 6*7)\r"
+	}
+	conn.WriteMessage(websocket.BinaryMessage, []byte(cmd))
 	var got strings.Builder
-	conn.SetReadDeadline(time.Now().Add(8 * time.Second))
+	conn.SetReadDeadline(time.Now().Add(30 * time.Second)) // PowerShell can take a while to start on CI
 	for !strings.Contains(got.String(), "rouse-42") {
 		typ, data, err := conn.ReadMessage()
 		if err != nil {
