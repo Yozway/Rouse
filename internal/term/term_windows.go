@@ -95,6 +95,10 @@ func start(shell string, cols, rows int, _ string) (Session, error) {
 	}
 	si := &windows.StartupInfoEx{ProcThreadAttributeList: attrs.List()}
 	si.Cb = uint32(unsafe.Sizeof(*si))
+	// Without this, a shell started from a process whose stdio is redirected
+	// (a service, CI) reads and writes those handles instead of the pseudo
+	// console, so it never sees what's typed.
+	si.Flags |= windows.STARTF_USESTDHANDLES
 	var pi windows.ProcessInformation
 	cl, _ := windows.UTF16PtrFromString(cmdline)
 	flags := uint32(windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_UNICODE_ENVIRONMENT)
