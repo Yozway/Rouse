@@ -13,3 +13,5 @@
 *.log
 .DS_Store
 /data/
+/bin/
+/.devdata/
