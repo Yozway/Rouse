@@ -61,3 +61,22 @@ func TestStoreBasics(t *testing.T) {
 		t.Fatal("duplicate power events", tl)
 	}
 }
+
+func TestMigrationsRunOnce(t *testing.T) {
+	old := migrations
+	defer func() { migrations = old }()
+	migrations = []string{"CREATE TABLE extra_a (x INTEGER)", "ALTER TABLE extra_a ADD COLUMN y TEXT"}
+	dir := t.TempDir()
+	for i := 0; i < 2; i++ { // second open must not re-run them
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v int
+		s.DB.QueryRow("PRAGMA user_version").Scan(&v)
+		if v != 2 {
+			t.Fatalf("user_version = %d", v)
+		}
+		s.Close()
+	}
+}

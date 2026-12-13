@@ -2,10 +2,12 @@
 
 Any device with a browser and Tailscale can be your remote: iPhone, iPad, Android, Windows, Mac, Linux.
 
-## Pair a new browser
-1. On a device that's already paired: **Settings → Browsers → Pair another browser**. A QR code appears.
-2. On the new device (with Tailscale connected): **scan the QR with the camera**, or open the link shown below it.
-3. Name the device ("Work laptop") → **Go to dashboard**.
+## Sign in from a new device
+1. Make sure Tailscale is connected on it.
+2. Open your Hub's address in any browser, for example `http://old-phone:8765` (the Hub's Tailscale name or `100.x.y.z` address from the Tailscale app).
+3. Sign in with your username and password.
+
+Every signed-in browser is listed in **Settings → Signed-in browsers**, where you can sign any of them out. Changing your password signs out all the others.
 
 ## Add to Home Screen
 Makes Rouse open like an app, full-screen.
@@ -24,13 +26,13 @@ Just make sure **Tailscale is connected** on the device you're holding. Everythi
   - Switch to **touch mode** in the toolbar to tap exactly where you touch.
 - **Keyboard:** tap ⌨ for your phone's keyboard; the special-keys bar has Esc, Tab, Ctrl, Alt, Win, arrows and F-keys.
 - **On a computer:** go full-screen and turn on **Keyboard lock** so shortcuts like Alt+Tab go to the remote PC.
-- Laggy? Tap **Quality → Smooth** or **Data saver**. The stats button shows whether you're connected **Direct** (fastest) or **via Hub**.
+- Laggy? Tap **Quality → Smooth** or **Data saver**. The stats button shows whether you're connected **Direct** (fastest) or **via Hub**, and whether the device sends **H.264** video or **JPEG** tiles. H.264 needs ffmpeg on that device and a browser with WebCodecs (Chrome, Edge, Safari 16.4+).
 
-## Optional: HTTPS (enables push notifications and offline loading)
+## Optional: HTTPS
 If your Hub is a PC, Mac, or Pi, you can give the dashboard a proper secure address:
 ```bash
 sudo tailscale serve --bg 8765
 ```
-Tailscale prints an address like `https://my-hub.tail1234.ts.net`. Use that from now on, and pair your browsers again there. This unlocks **push notifications** (including on iPhone, when Rouse is added to the Home Screen).
+Tailscale prints an address like `https://my-hub.tail1234.ts.net`. Use that from now on and sign in again there. HTTPS lets the dashboard install as an app everywhere and keeps the clipboard buttons working in every browser.
 
-> HTTPS mode isn't available when the Hub is an Android phone. Use Telegram or ntfy for alerts instead. They work great on iPhone.
+> With an Android phone as the Hub, plain `http://` over Tailscale is fine: Tailscale already encrypts everything.
