@@ -1,0 +1,15 @@
+/rouse
+/rouse.exe
+/dist/
+/web/node_modules/
+/web/dist/
+/internal/webui/dist/*
+!/internal/webui/dist/.keep
+/android/app/libs/*.aar
+/android/.gradle/
+/android/app/build/
+/android/build/
+/android/local.properties
+*.log
+.DS_Store
+/data/
