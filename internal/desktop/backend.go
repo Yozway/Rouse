@@ -66,3 +66,7 @@ var OpenEncoded func() (Encoded, error)
 // Available reports whether a desktop session could start, with a
 // human-readable reason when not.
 func Available() (bool, string) { return availablePlatform() }
+
+// CADHook, when set, performs Ctrl+Alt+Del from the SYSTEM service
+// (SendSAS only works there). The helper forwards the request.
+var CADHook func()
