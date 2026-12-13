@@ -3,8 +3,9 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 GO ?= go
 CGO ?= 0
+GOBIN_DIR := $(shell $(GO) env GOPATH)/bin
 
-.PHONY: all web build test vet dev clean cross icons
+.PHONY: all web build test vet dev clean cross icons aar android
 
 all: web build
 
@@ -37,6 +38,19 @@ cross: web
 	GOOS=linux   GOARCH=arm GOARM=7 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/rouse-linux-armv7 ./cmd/rouse
 	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS) -H windowsgui" -o bin/rouse-windows-amd64.exe ./cmd/rouse
 	GOOS=windows GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS) -H windowsgui" -o bin/rouse-windows-arm64.exe ./cmd/rouse
+
+# Android: needs the Android SDK + NDK (ANDROID_HOME, ANDROID_NDK_HOME) and gomobile.
+# `make aar` builds the Go core into android/app/libs/rouse.aar; `make android` then builds the debug APK.
+aar:
+	$(GO) install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
+	PATH="$(GOBIN_DIR):$(PATH)" gomobile init
+	PATH="$(GOBIN_DIR):$(PATH)" gomobile bind -target=android/arm64,android/arm -androidapi 26 -javapkg dev.rouse.core \
+		-ldflags "-s -w -X github.com/yozway/rouse/internal/mobile.Version=$(VERSION)" \
+		-o android/app/libs/rouse.aar ./internal/mobile
+
+android: aar
+	cd android && ./gradlew assembleDebug
+	@echo "APK: android/app/build/outputs/apk/debug/app-debug.apk"
 
 clean:
 	node web/scripts/sync-dist.mjs --clean

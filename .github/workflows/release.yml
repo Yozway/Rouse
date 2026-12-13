@@ -1,0 +1,142 @@
+name: Release
+
+# Push a tag like v1.0.0 to publish binaries, the Android APK and the installers.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund && npm run build
+        working-directory: web
+      - run: node web/scripts/sync-dist.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+
+  binaries:
+    needs: web
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-latest, goos: linux, goarch: amd64, name: rouse-linux-amd64, cgo: '0' }
+          - { runner: ubuntu-latest, goos: linux, goarch: arm64, name: rouse-linux-arm64, cgo: '0' }
+          - { runner: ubuntu-latest, goos: linux, goarch: arm, goarm: '7', name: rouse-linux-armv7, cgo: '0' }
+          - { runner: ubuntu-latest, goos: windows, goarch: amd64, name: rouse-windows-amd64.exe, cgo: '0', extra: '-H windowsgui' }
+          - { runner: ubuntu-latest, goos: windows, goarch: arm64, name: rouse-windows-arm64.exe, cgo: '0', extra: '-H windowsgui' }
+          # macOS screen capture needs cgo, so these build on Apple runners.
+          - { runner: macos-latest, goos: darwin, goarch: arm64, name: rouse-darwin-arm64, cgo: '1' }
+          - { runner: macos-13, goos: darwin, goarch: amd64, name: rouse-darwin-amd64, cgo: '1' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+          CGO_ENABLED: ${{ matrix.cgo }}
+          PUB: ${{ vars.ROUSE_RELEASE_PUB }}
+        run: |
+          go build -trimpath \
+            -ldflags "-s -w -X main.version=${GITHUB_REF_NAME} -X github.com/yozway/rouse/internal/agent.ReleasePubKey=${PUB} ${{ matrix.extra }}" \
+            -o dist/${{ matrix.name }} ./cmd/rouse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.name }}
+          path: dist/${{ matrix.name }}
+
+  android:
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager --install "ndk;27.2.12479018"
+      - name: Go core library
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
+        run: make aar VERSION=${GITHUB_REF_NAME}
+      - name: Decode signing key (optional)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/rouse.jks"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/rouse.jks" >> "$GITHUB_ENV"
+          fi
+      - name: Build APK
+        working-directory: android
+        env:
+          ROUSE_VERSION: ${{ github.ref_name }}
+          ROUSE_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p ../dist && cp app/build/outputs/apk/release/*.apk ../dist/rouse-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-rouse-android.apk
+          path: dist/rouse-android.apk
+
+  publish:
+    needs: [binaries, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: dist
+          merge-multiple: true
+      - name: Installers, checksums and signature
+        env:
+          ROUSE_RELEASE_KEY: ${{ secrets.ROUSE_RELEASE_KEY }}
+        run: |
+          cp scripts/install.sh scripts/install.ps1 dist/
+          cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+          if [ -n "$ROUSE_RELEASE_KEY" ]; then go run ../tools/signsums SHA256SUMS.txt; fi
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'dist/rouse-*'
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Rouse $GITHUB_REF_NAME" --generate-notes --verify-tag
