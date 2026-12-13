@@ -221,7 +221,9 @@ func (w *wayland) call(method string, args ...any) {
 	w.conn.Object(portalDest, portalPath).Go(rdIface+"."+method, dbus.FlagNoReplyExpected, nil, all...)
 }
 
-func (w *wayland) MouseMove(x, y int) { w.call("NotifyPointerMotionAbsolute", w.stream, float64(x), float64(y)) }
+func (w *wayland) MouseMove(x, y int) {
+	w.call("NotifyPointerMotionAbsolute", w.stream, float64(x), float64(y))
+}
 
 var evdevButtons = []int32{0x110, 0x112, 0x111, 0x113, 0x114}
 
@@ -274,7 +276,7 @@ func (w *wayland) Text(s string) {
 func (w *wayland) CtrlAltDel() {}
 
 func (w *wayland) GetClipboard() (string, error) { return linuxClipGet() }
-func (w *wayland) SetClipboard(s string) error  { return linuxClipSet(s) }
+func (w *wayland) SetClipboard(s string) error   { return linuxClipSet(s) }
 
 func (w *wayland) Close() {
 	if w.gst != nil && w.gst.Process != nil {

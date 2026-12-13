@@ -36,10 +36,10 @@ type Options struct {
 
 // Hub is the running hub.
 type Hub struct {
-	opt   Options
-	st    *store.Store
-	key   *secure.KeyPair
-	box   *secretBox
+	opt Options
+	st  *store.Store
+	key *secure.KeyPair
+	box *secretBox
 
 	mu      sync.RWMutex
 	devices map[string]*store.Device // cache with live fields
@@ -307,3 +307,10 @@ func niceName(host, platform string) string {
 }
 
 var _ = proto.DefaultPort
+
+// DeviceCount is the number of devices known to the Hub (for the app's status card).
+func (h *Hub) DeviceCount() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.devices)
+}

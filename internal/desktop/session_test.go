@@ -9,9 +9,9 @@ import (
 
 // chanConn is an in-memory Conn pair.
 type chanConn struct {
-	in  chan []byte
-	out chan []byte
-	bin chan bool
+	in   chan []byte
+	out  chan []byte
+	bin  chan bool
 	done chan struct{}
 }
 

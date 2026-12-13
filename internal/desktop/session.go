@@ -67,22 +67,22 @@ type in struct {
 }
 
 type session struct {
-	c       Conn
-	opt     Options
-	wmu     sync.Mutex
-	mon     atomic.Int32
-	quality atomic.Value // string
-	codec   string
-	maxW    int
-	acked   atomic.Uint32
-	seq     atomic.Uint32
-	refresh atomic.Bool
-	restart chan struct{}
-	done    chan struct{}
+	c        Conn
+	opt      Options
+	wmu      sync.Mutex
+	mon      atomic.Int32
+	quality  atomic.Value // string
+	codec    string
+	maxW     int
+	acked    atomic.Uint32
+	seq      atomic.Uint32
+	refresh  atomic.Bool
+	restart  chan struct{}
+	done     chan struct{}
 	monitors []proto.Monitor
-	pressed map[string]bool
-	buttons map[int]bool
-	stats   struct{ frames, bytes atomic.Int64 }
+	pressed  map[string]bool
+	buttons  map[int]bool
+	stats    struct{ frames, bytes atomic.Int64 }
 }
 
 func (s *session) send(bin bool, b []byte) error {

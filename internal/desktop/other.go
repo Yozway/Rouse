@@ -14,4 +14,3 @@ func availablePlatform() (bool, string) {
 func openPlatform() (Backend, error) { return nil, ErrUnavailable }
 
 func hideCmd(*exec.Cmd) {}
-

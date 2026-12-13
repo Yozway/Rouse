@@ -180,10 +180,10 @@ func validName(n string) bool {
 
 // Op is a mutation request.
 type Op struct {
-	Op   string   `json:"op"` // mkdir, rename, delete, move, copy
-	Path string   `json:"path"`
-	Name string   `json:"name,omitempty"`
-	To   string   `json:"to,omitempty"`
+	Op    string   `json:"op"` // mkdir, rename, delete, move, copy
+	Path  string   `json:"path"`
+	Name  string   `json:"name,omitempty"`
+	To    string   `json:"to,omitempty"`
 	Paths []string `json:"paths,omitempty"`
 }
 

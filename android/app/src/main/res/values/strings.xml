@@ -1,0 +1,3 @@
+<resources>
+    <string name="accessibility_description">Lets you tap, swipe and type on this phone from your other devices through Rouse. Rouse only acts during a remote session you (or someone you allowed) started, and shows a notification the whole time.</string>
+</resources>

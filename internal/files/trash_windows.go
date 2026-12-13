@@ -36,7 +36,7 @@ type shFileOpStruct struct {
 func trash(p string) error {
 	from, err := syscall.UTF16FromString(p)
 	if err == nil {
-		from = append(from, 0) // double-NUL terminated
+		from = append(from, 0)                                                             // double-NUL terminated
 		op := shFileOpStruct{wFunc: 3, pFrom: &from[0], fFlags: 0x40 | 0x10 | 0x400 | 0x4} // ALLOWUNDO|NOCONFIRMATION|NOERRORUI|SILENT
 		r, _, _ := shFileOperationW.Call(uintptr(unsafe.Pointer(&op)))
 		if r == 0 {

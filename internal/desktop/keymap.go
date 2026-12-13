@@ -4,9 +4,9 @@ import "strings"
 
 // Key holds layout-independent codes for one DOM KeyboardEvent.code.
 type Key struct {
-	Evdev  int    // Linux evdev code (X11 keycode = evdev + 8)
-	WinSC  uint16 // Windows set-1 scancode; 0xE0xx = extended
-	MacVK  int    // macOS kVK_* code, -1 if none
+	Evdev int    // Linux evdev code (X11 keycode = evdev + 8)
+	WinSC uint16 // Windows set-1 scancode; 0xE0xx = extended
+	MacVK int    // macOS kVK_* code, -1 if none
 }
 
 // table: DOM code, evdev, Windows scancode, mac virtual key.

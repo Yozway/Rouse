@@ -72,17 +72,17 @@ func (h *Hub) apiPatchDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name         *string   `json:"name"`
-		Icon         *string   `json:"icon"`
-		Tags         []string  `json:"tags"`
-		Notes        *string   `json:"notes"`
-		GroupID      *string   `json:"groupId"`
-		AllowControl *bool     `json:"allowControl"`
-		AskConsent   *bool     `json:"askConsent"`
-		Paused       *bool     `json:"paused"`
-		WakeIP       *string   `json:"wakeIp"`
-		WakePorts    []int     `json:"wakePorts"`
-		MACs         []string  `json:"macs"`
+		Name         *string  `json:"name"`
+		Icon         *string  `json:"icon"`
+		Tags         []string `json:"tags"`
+		Notes        *string  `json:"notes"`
+		GroupID      *string  `json:"groupId"`
+		AllowControl *bool    `json:"allowControl"`
+		AskConsent   *bool    `json:"askConsent"`
+		Paused       *bool    `json:"paused"`
+		WakeIP       *string  `json:"wakeIp"`
+		WakePorts    []int    `json:"wakePorts"`
+		MACs         []string `json:"macs"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, err)
