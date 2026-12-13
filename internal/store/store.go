@@ -152,5 +152,5 @@ func (s *Store) SetSetting(k, v string) error {
 }
 
 // GetJSON / SetJSON store structured settings.
-func (s *Store) GetJSON(k string, v any) { unjs(s.GetSetting(k), v) }
+func (s *Store) GetJSON(k string, v any)       { unjs(s.GetSetting(k), v) }
 func (s *Store) SetJSON(k string, v any) error { return s.SetSetting(k, js(v)) }

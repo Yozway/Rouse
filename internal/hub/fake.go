@@ -62,7 +62,7 @@ func newFakeFleet(h *Hub, n int) *fakeFleet {
 			d = &store.Device{ID: secure.RandomID(), GroupID: gs[0].ID, Name: sp.name, Hostname: "fake-" + sp.host, Platform: sp.plat, OS: sp.os, Arch: "amd64",
 				Version: "dev", AllowControl: true, Port: proto.DefaultPort, MACs: []string{fmt.Sprintf("02:00:00:00:00:%02x", i+1)},
 				Addresses: proto.Addresses{LAN: []string{fmt.Sprintf("192.168.1.%d", 20+i)}, Subnets: []string{"192.168.1.0/24"}, Tailscale: []string{fmt.Sprintf("100.101.102.%d", 10+i)}},
-				Tags: []string{"demo"}}
+				Tags:      []string{"demo"}}
 			_ = h.st.CreateDevice(d)
 			h.devices[d.ID] = d
 		}

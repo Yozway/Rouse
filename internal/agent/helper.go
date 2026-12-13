@@ -18,20 +18,20 @@ import (
 
 // ctl is a control-channel message between the service and a helper.
 type ctl struct {
-	T        string        `json:"t"`
-	ID       string        `json:"id,omitempty"`
-	User     string        `json:"user,omitempty"`
-	Kind     string        `json:"kind,omitempty"`
-	Text     string        `json:"text,omitempty"`
-	From     string        `json:"from,omitempty"`
-	OK       bool          `json:"ok,omitempty"`
-	Error    string        `json:"error,omitempty"`
-	Sessions []SessionInfo `json:"sessions,omitempty"`
+	T        string         `json:"t"`
+	ID       string         `json:"id,omitempty"`
+	User     string         `json:"user,omitempty"`
+	Kind     string         `json:"kind,omitempty"`
+	Text     string         `json:"text,omitempty"`
+	From     string         `json:"from,omitempty"`
+	OK       bool           `json:"ok,omitempty"`
+	Error    string         `json:"error,omitempty"`
+	Sessions []SessionInfo  `json:"sessions,omitempty"`
 	Privacy  *proto.Privacy `json:"privacy,omitempty"`
-	State    string        `json:"state,omitempty"`
-	Hub      string        `json:"hub,omitempty"`
-	ReadOnly bool          `json:"readOnly,omitempty"`
-	Name     string        `json:"name,omitempty"`
+	State    string         `json:"state,omitempty"`
+	Hub      string         `json:"hub,omitempty"`
+	ReadOnly bool           `json:"readOnly,omitempty"`
+	Name     string         `json:"name,omitempty"`
 }
 
 // ---------------- service side ----------------

@@ -2,9 +2,9 @@ package hub
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
-	"net/http"
 	"regexp"
 	"strings"
 	"time"

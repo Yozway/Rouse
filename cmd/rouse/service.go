@@ -48,14 +48,14 @@ func svcConfig() *service.Config {
 		Executable:  exe,
 		Arguments:   []string{"run"},
 		Option: service.KeyValue{
-			"Restart":           "always",
-			"RestartSec":        3,
-			"OnFailure":         "restart",
+			"Restart":                "always",
+			"RestartSec":             3,
+			"OnFailure":              "restart",
 			"OnFailureDelayDuration": "5s",
-			"KeepAlive":         true,
-			"RunAtLoad":         true,
-			"DelayedAutoStart":  false,
-			"StartType":         "automatic",
+			"KeepAlive":              true,
+			"RunAtLoad":              true,
+			"DelayedAutoStart":       false,
+			"StartType":              "automatic",
 		},
 	}
 	if runtime.GOOS == "linux" {

@@ -71,25 +71,25 @@ type Hello struct {
 
 // Details is the "Details" tab: hardware and OS inventory.
 type Details struct {
-	OS        string       `json:"os"`
-	Kernel    string       `json:"kernel,omitempty"`
-	CPUModel  string       `json:"cpuModel,omitempty"`
-	Cores     int          `json:"cores,omitempty"`
-	MemTotal  uint64       `json:"memTotal,omitempty"`
-	GPUName   string       `json:"gpuName,omitempty"`
-	BootTime  int64        `json:"bootTime,omitempty"`
-	Disks     []DiskInfo   `json:"disks,omitempty"`
-	Networks  []NetIfInfo  `json:"networks,omitempty"`
-	Model     string       `json:"model,omitempty"`
-	User      string       `json:"user,omitempty"` // logged-in user
-	Displays  []Monitor    `json:"displays,omitempty"`
-	Extra     map[string]string `json:"extra,omitempty"`
+	OS       string            `json:"os"`
+	Kernel   string            `json:"kernel,omitempty"`
+	CPUModel string            `json:"cpuModel,omitempty"`
+	Cores    int               `json:"cores,omitempty"`
+	MemTotal uint64            `json:"memTotal,omitempty"`
+	GPUName  string            `json:"gpuName,omitempty"`
+	BootTime int64             `json:"bootTime,omitempty"`
+	Disks    []DiskInfo        `json:"disks,omitempty"`
+	Networks []NetIfInfo       `json:"networks,omitempty"`
+	Model    string            `json:"model,omitempty"`
+	User     string            `json:"user,omitempty"` // logged-in user
+	Displays []Monitor         `json:"displays,omitempty"`
+	Extra    map[string]string `json:"extra,omitempty"`
 }
 
 type DiskInfo struct {
-	Mount  string `json:"mount"`
-	FS     string `json:"fs,omitempty"`
-	Total  uint64 `json:"total"`
+	Mount string `json:"mount"`
+	FS    string `json:"fs,omitempty"`
+	Total uint64 `json:"total"`
 }
 
 type NetIfInfo struct {
@@ -110,23 +110,23 @@ type Monitor struct {
 
 // Metrics is one sample. Pointers are null when a value is unknown: never 0.
 type Metrics struct {
-	TS      int64     `json:"ts"` // unix ms
-	CPU     *float64  `json:"cpu"`
-	PerCore []float64 `json:"perCore,omitempty"`
-	MemUsed uint64    `json:"memUsed"`
-	MemTotal uint64   `json:"memTotal"`
-	SwapUsed uint64   `json:"swapUsed,omitempty"`
-	SwapTotal uint64  `json:"swapTotal,omitempty"`
-	Disks   []Disk    `json:"disks"`
-	NetRx   float64   `json:"netRx"` // bytes/s
-	NetTx   float64   `json:"netTx"`
-	TempCPU *float64  `json:"tempCpu"`
-	TempGPU *float64  `json:"tempGpu"`
-	GPU     *GPU      `json:"gpu,omitempty"`
-	Battery *Battery  `json:"battery,omitempty"`
-	Uptime  uint64    `json:"uptime"`
-	Procs   int       `json:"procs,omitempty"`
-	User    string    `json:"user,omitempty"`
+	TS        int64     `json:"ts"` // unix ms
+	CPU       *float64  `json:"cpu"`
+	PerCore   []float64 `json:"perCore,omitempty"`
+	MemUsed   uint64    `json:"memUsed"`
+	MemTotal  uint64    `json:"memTotal"`
+	SwapUsed  uint64    `json:"swapUsed,omitempty"`
+	SwapTotal uint64    `json:"swapTotal,omitempty"`
+	Disks     []Disk    `json:"disks"`
+	NetRx     float64   `json:"netRx"` // bytes/s
+	NetTx     float64   `json:"netTx"`
+	TempCPU   *float64  `json:"tempCpu"`
+	TempGPU   *float64  `json:"tempGpu"`
+	GPU       *GPU      `json:"gpu,omitempty"`
+	Battery   *Battery  `json:"battery,omitempty"`
+	Uptime    uint64    `json:"uptime"`
+	Procs     int       `json:"procs,omitempty"`
+	User      string    `json:"user,omitempty"`
 }
 
 type Disk struct {
@@ -150,17 +150,17 @@ type Battery struct {
 
 // Command sent Hub → Agent ("cmd").
 type Command struct {
-	Action  string   `json:"action"` // power, wake, probe, message, exec, uninstall, update
-	Op      string   `json:"op,omitempty"`
-	MAC     string   `json:"mac,omitempty"`
+	Action    string `json:"action"` // power, wake, probe, message, exec, uninstall, update
+	Op        string `json:"op,omitempty"`
+	MAC       string `json:"mac,omitempty"`
 	Broadcast string `json:"broadcast,omitempty"`
-	Host    string   `json:"host,omitempty"`
-	Ports   []int    `json:"ports,omitempty"`
-	Title   string   `json:"title,omitempty"`
-	Text    string   `json:"text,omitempty"`
-	Shell   string   `json:"shell,omitempty"`
-	Script  string   `json:"script,omitempty"`
-	Timeout int      `json:"timeout,omitempty"` // seconds
+	Host      string `json:"host,omitempty"`
+	Ports     []int  `json:"ports,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Text      string `json:"text,omitempty"`
+	Shell     string `json:"shell,omitempty"`
+	Script    string `json:"script,omitempty"`
+	Timeout   int    `json:"timeout,omitempty"` // seconds
 }
 
 // Result is the agent's answer to a Command.

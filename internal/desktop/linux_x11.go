@@ -13,9 +13,9 @@ import (
 
 	"github.com/gen2brain/shm"
 	"github.com/jezek/xgb"
+	xshm "github.com/jezek/xgb/shm"
 	"github.com/jezek/xgb/xinerama"
 	"github.com/jezek/xgb/xproto"
-	xshm "github.com/jezek/xgb/shm"
 	"github.com/jezek/xgb/xtest"
 	"github.com/yozway/rouse/internal/proto"
 )
@@ -263,7 +263,7 @@ func (x *x11) CtrlAltDel() {
 }
 
 func (x *x11) GetClipboard() (string, error) { return linuxClipGet() }
-func (x *x11) SetClipboard(s string) error  { return linuxClipSet(s) }
+func (x *x11) SetClipboard(s string) error   { return linuxClipSet(s) }
 
 func (x *x11) Close() {
 	x.mu.Lock()
