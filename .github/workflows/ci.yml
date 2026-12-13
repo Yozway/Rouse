@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main, v1-build]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Dashboard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - name: Typecheck, build and size budget
+        run: npm run build
+        working-directory: web
+      - name: Colour contrast (WCAG AA)
+        run: npm run contrast
+        working-directory: web
+      - run: node web/scripts/sync-dist.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+          retention-days: 3
+
+  go:
+    name: Go tests (${{ matrix.os }})
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l cmd internal tools)" || (gofmt -l cmd internal tools; exit 1)
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Cross builds
+        if: runner.os == 'Linux'
+        run: |
+          GOOS=linux   GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/rouse
+          GOOS=linux   GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -o /dev/null ./cmd/rouse
+          GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/rouse
+          GOOS=android GOARCH=arm64 CGO_ENABLED=0 go vet ./internal/mobile
+
+  android:
+    name: Android app
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Install NDK
+        run: sdkmanager --install "ndk;27.2.12479018"
+      - name: Build Go core as an Android library (gomobile)
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
+        run: make aar
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rouse-android-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
