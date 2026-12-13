@@ -2,7 +2,7 @@
 
 package agent
 
-// On Android these go through the Kotlin UI (see internal/mobile).
+// On Android these go through the Kotlin UI (see mobile).
 func askYesNo(title, text string) bool    { return false }
 func showInfo(title, text string)         {}
 func askText(title, prompt string) string { return "" }

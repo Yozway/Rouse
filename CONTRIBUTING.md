@@ -25,7 +25,7 @@ Before a pull request: `make test` and `gofmt -l cmd internal tools` (should pri
 | `internal/desktop` | Screen capture + input per platform, JPEG tiles and H.264 (ffmpeg) |
 | `internal/metrics`, `power`, `wol`, `files`, `term` | One job each, with per-OS files (`_windows.go`, `_linux.go`, …) |
 | `internal/notify` | Telegram and Discord |
-| `internal/mobile` | gomobile facade used by the Android app |
+| `mobile` | gomobile facade used by the Android app (outside `internal/` because gomobile cannot bind internal packages) |
 | `web/` | Preact dashboard (TypeScript). Built into `internal/webui/dist` and embedded in the binary |
 | `android/` | Kotlin/Compose app around the Go core |
 

@@ -45,8 +45,8 @@ aar:
 	$(GO) install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 	PATH="$(GOBIN_DIR):$(PATH)" gomobile init
 	PATH="$(GOBIN_DIR):$(PATH)" gomobile bind -target=android/arm64,android/arm -androidapi 26 -javapkg dev.rouse.core \
-		-ldflags "-s -w -X github.com/yozway/rouse/internal/mobile.Version=$(VERSION)" \
-		-o android/app/libs/rouse.aar ./internal/mobile
+		-ldflags "-s -w -X github.com/yozway/rouse/mobile.Version=$(VERSION)" \
+		-o android/app/libs/rouse.aar ./mobile
 
 android: aar
 	cd android && ./gradlew assembleDebug
