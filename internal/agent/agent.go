@@ -244,7 +244,7 @@ func wsURL(hub, path string) string {
 var dialer = &websocket.Dialer{HandshakeTimeout: 10 * time.Second, Proxy: http.ProxyFromEnvironment}
 
 func (a *Agent) connect(hub string) error {
-	c, resp, err := dialer.Dial(wsURL(hub, "/api/agent/ws"), nil)
+	c, resp, err := dialer.Dial(wsURL(hub, "/api/agent/ws?dev="+url.QueryEscape(a.Cfg.DeviceID)), nil)
 	if err != nil {
 		if resp != nil && resp.StatusCode == 403 {
 			return errBlocked

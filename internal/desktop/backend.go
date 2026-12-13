@@ -70,3 +70,6 @@ func Available() (bool, string) { return availablePlatform() }
 // CADHook, when set, performs Ctrl+Alt+Del from the SYSTEM service
 // (SendSAS only works there). The helper forwards the request.
 var CADHook func()
+
+// EnableDPIAwarenessIfWindows is a no-op elsewhere.
+func EnableDPIAwarenessIfWindows() { enableDPI() }
