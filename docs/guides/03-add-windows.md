@@ -1,0 +1,35 @@
+# 3 · Add a Windows PC
+
+Time: about 3 minutes. Works on Windows 10 and 11.
+
+## Before you start
+- Tailscale is installed on the PC and signed in ([Getting started](01-getting-started.md)).
+- You're signed in to Windows as an **administrator**.
+
+## Steps
+
+1. On your dashboard, tap **＋ Add device → Windows**. A command appears with a **Copy** button.
+2. On the PC, open **PowerShell as administrator**:
+   - Click **Start**, type **PowerShell**, then **right-click Windows PowerShell → Run as administrator** → **Yes**.
+3. **Paste** the command (right-click inside PowerShell pastes) and press **Enter**.
+4. Wait about 30 seconds. You'll see green ✓ steps, and your dashboard shows **"Connected!"** 🎉
+5. Give the PC a name and an icon (🎮 for a gaming PC!) and tap **Done**.
+
+![Add Windows device](../images/add-windows.png)
+
+> **Prefer an installer?** On the same screen, tap **Download installer** instead. Run it, and paste the code shown on your dashboard when it asks.
+
+## What just happened
+- Rouse was installed as a Windows service, so it **starts automatically**, even before you log in.
+- A firewall rule was added so Rouse is reachable **only** on private networks and Tailscale.
+- A small Rouse icon appears in the system tray. It changes colour whenever someone is remotely controlling the PC.
+
+## Optional settings (on the device's Settings tab)
+- **Ask before remote control:** someone at the PC must click *Allow* first. Good for shared or family PCs.
+- **Use this device to wake others:** lets this PC wake other computers on your home network.
+
+## Want to wake this PC when it's off?
+Follow **[Prepare your PC for Wake-on-LAN](07-wake-on-lan.md)**. It's a few settings in the BIOS and Windows.
+
+## Uninstall
+Dashboard → device → **Settings → Remove device**. If the PC is offline, uninstall **Rouse** from **Settings → Apps** on the PC.
