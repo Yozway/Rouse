@@ -21,17 +21,9 @@ Change any of them in **Alerts → Rules**. Tap the bold words to edit.
 3. Rouse shows a link to your new bot. Open it and press **Start**.
 4. Rouse detects your chat automatically → tap **Send test**. 📩
 
-### ntfy (no account needed)
-1. Install the **ntfy** app (iOS/Android).
-2. In Rouse: **Alerts → Channels → ntfy → Connect**. Rouse creates a private random topic and shows a QR code.
-3. In the ntfy app, tap **＋** and subscribe to that topic (or scan the QR) → **Send test**.
-
 ### Discord
 1. In your Discord server: **Server settings → Integrations → Webhooks → New Webhook → Copy Webhook URL**.
 2. In Rouse: **Alerts → Channels → Discord** → paste → **Send test**.
-
-### Push notifications
-Only available when you use the dashboard over HTTPS ([see guide](08-use-rouse-anywhere.md#optional-https-enables-push-notifications-and-offline-loading)). On iPhone, Rouse must be added to the Home Screen first.
 
 ## Quiet hours
 **Alerts → Quiet hours.** Choose a time range. Critical alerts (offline, overheating) can still come through if you want.

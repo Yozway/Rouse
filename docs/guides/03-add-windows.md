@@ -17,7 +17,10 @@ Time: about 3 minutes. Works on Windows 10 and 11.
 
 ![Add Windows device](../images/add-windows.png)
 
-> **Prefer an installer?** On the same screen, tap **Download installer** instead. Run it, and paste the code shown on your dashboard when it asks.
+> The command downloads `rouse-windows-amd64.exe` (or arm64) from GitHub, checks it against `SHA256SUMS.txt`, and installs it to `C:\Program Files\Rouse`. Rouse isn't code-signed, so SmartScreen may warn once: **More info → Run anyway**.
+
+### Faster remote desktop (optional)
+Install **ffmpeg** (`winget install ffmpeg`) and restart Rouse. Remote desktop then uses H.264 video with your graphics card, which is smoother and uses less data. Without it, Rouse sends JPEG tiles, which still works fine on a home network.
 
 ## What just happened
 - Rouse was installed as a Windows service, so it **starts automatically**, even before you log in.
@@ -32,4 +35,7 @@ Time: about 3 minutes. Works on Windows 10 and 11.
 Follow **[Prepare your PC for Wake-on-LAN](07-wake-on-lan.md)**. It's a few settings in the BIOS and Windows.
 
 ## Uninstall
-Dashboard → device → **Settings → Remove device**. If the PC is offline, uninstall **Rouse** from **Settings → Apps** on the PC.
+Dashboard → device → **Settings → Remove device**. On the PC, in PowerShell as administrator:
+```powershell
+& ([scriptblock]::Create((irm https://github.com/Yozway/Rouse/releases/latest/download/install.ps1))) -Uninstall
+```

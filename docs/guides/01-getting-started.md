@@ -25,7 +25,6 @@ Tailscale puts all your devices on a private network that works from anywhere, w
 2. Sign in on all of them with **the same account** (Google, Microsoft, GitHub, or Apple).
 3. Open the **Tailscale admin console** (login.tailscale.com/admin/machines). You should see all your devices listed.
 
-![Tailscale machines list](../images/tailscale-machines.png)
 
 ### Two important Tailscale settings
 
@@ -49,5 +48,6 @@ Tailscale puts all your devices on a private network that works from anywhere, w
 ## Keeping it safe (read once)
 
 - **Never port-forward Rouse** on your router. Tailscale already gives you secure access from anywhere.
-- Only pair browsers on devices you own. You can revoke any of them anytime in **Settings → Browsers**.
-- If you lose a phone, revoke it from another device right away.
+- Use a strong password for your account. Invite other people with their own accounts instead of sharing yours.
+- If you lose a phone, sign it out from another device right away: **Settings → Signed-in browsers → Sign out**.
+- To cut off a device you no longer trust: device → **Settings → Disconnect**. It stays listed but can't be reached until you allow it again.
