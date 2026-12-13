@@ -371,7 +371,7 @@ func installHooks(p Platform) {
 			var serr error
 			err := c.Control(func(fd uintptr) {
 				_ = p.BindToWifi(int(fd))
-				serr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_BROADCAST, 1)
+				serr = setBroadcast(fd)
 			})
 			if err != nil {
 				return err

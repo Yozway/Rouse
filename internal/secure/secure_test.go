@@ -2,6 +2,7 @@ package secure
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -29,8 +30,21 @@ func TestTicket(t *testing.T) {
 	if err := VerifyJSON(k.Pub, tok, &out); err != nil || out["a"] != "b" {
 		t.Fatal("verify failed", err)
 	}
-	if VerifyJSON(k.Pub, tok[:len(tok)-2]+"AA", &out) == nil {
-		t.Fatal("tampered ticket accepted")
+	// Change one character in the payload and one in the signature; each
+	// must be refused. (Swapping the last characters for fixed ones was
+	// flaky: sometimes they already matched.)
+	flip := func(s string, i int) string {
+		c := byte('A')
+		if s[i] == 'A' {
+			c = 'B'
+		}
+		return s[:i] + string(c) + s[i+1:]
+	}
+	dot := strings.IndexByte(tok, '.')
+	for _, i := range []int{dot / 2, dot + 10, len(tok) - 1} {
+		if VerifyJSON(k.Pub, flip(tok, i), &out) == nil {
+			t.Fatalf("tampered ticket accepted (changed position %d)", i)
+		}
 	}
 	k2, _ := LoadOrCreateKey(filepath.Join(t.TempDir(), "k2"))
 	if VerifyJSON(k2.Pub, tok, &out) == nil {

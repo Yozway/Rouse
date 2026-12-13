@@ -81,13 +81,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
-      - name: Install NDK
-        run: sdkmanager --install "ndk;27.2.12479018"
       - name: Build Go core as an Android library (gomobile)
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
-        run: make aar
+        # GitHub's Ubuntu runner ships the Android SDK and NDK preinstalled.
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" make aar
       - name: Build APK
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug

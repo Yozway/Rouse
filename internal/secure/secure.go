@@ -21,7 +21,9 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-var b64 = base64.RawURLEncoding
+// Strict: a signature has exactly one valid spelling, so a ticket can't be
+// re-encoded into a different string that still verifies.
+var b64 = base64.RawURLEncoding.Strict()
 
 // RandomToken returns n random bytes, base64url encoded.
 func RandomToken(n int) string {

@@ -97,6 +97,9 @@ func TestEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal("enroll:", err)
 	}
+	// macOS and Android default to "ask before remote control"; nobody is at
+	// this test device to click Allow, so turn it off explicitly.
+	cfg.Privacy.AskConsent = false
 	if _, err := agent.Enroll(t.TempDir(), srv.URL, en.Code, "test"); err == nil {
 		t.Fatal("code reused")
 	}
