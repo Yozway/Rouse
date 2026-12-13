@@ -37,7 +37,7 @@ Legend: **W** Windows · **L** Linux X11 · **LW** Linux Wayland · **M** macOS 
 - [ ] W: control from desktop Chrome, mouse/keyboard/wheel/clipboard both ways, Ctrl+Alt+Del button
 - [ ] W: multi-monitor switch; high-DPI scaling correct
 - [ ] W with ffmpeg: stats show H.264 and hardware encoder; without ffmpeg: JPEG
-- [ ] W UAC prompt / lock screen visible and clickable (helper switches desktops)
+- [ ] W UAC prompt while connected: note whether it is visible and clickable (login-screen control is not promised in v1)
 - [ ] L X11 and LW Wayland (portal prompt once, then remembered)
 - [ ] M: after permissions, view and control work
 - [ ] A: screen-share prompt → view; taps, swipes, back/home/recents, typing via accessibility
@@ -62,7 +62,7 @@ Legend: **W** Windows · **L** Linux X11 · **LW** Linux Wayland · **M** macOS 
 
 ## 8. Automations, chat, alerts
 - [ ] Script run on 3 devices by tag → per-device output and exit codes
-- [ ] Scheduled shutdown at night fires; skipped devices reported
+- [ ] Scheduled shutdown at night fires; offline devices show in Activity
 - [ ] Send message to a PC → shows on its screen; reply comes back to the dashboard
 - [ ] Quiet hours suppress non-critical alerts
 
