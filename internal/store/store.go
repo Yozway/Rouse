@@ -89,6 +89,40 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS messages_dev ON messages(device_id, ts);
 `
 
+// migrations upgrade an existing database. `schema` above always describes
+// version 0 (the first release); to change the database later, append a new
+// entry here and never edit or reorder old ones. PRAGMA user_version records
+// how many have run.
+var migrations = []string{}
+
+func migrate(db *sql.DB) error {
+	if _, err := db.Exec(schema); err != nil {
+		return fmt.Errorf("database setup: %w", err)
+	}
+	var v int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+		return err
+	}
+	for i := v; i < len(migrations); i++ {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(migrations[i]); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("database upgrade %d: %w", i+1, err)
+		}
+		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", i+1)); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Open opens (and migrates) the database in datadir.
 func Open(datadir string) (*Store, error) {
 	path := filepath.Join(datadir, "rouse.db")
@@ -97,8 +131,9 @@ func Open(datadir string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // SQLite: one writer; keeps the old-phone Hub predictable
-	if _, err := db.Exec(schema); err != nil {
-		return nil, fmt.Errorf("database setup: %w", err)
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, err
 	}
 	return &Store{DB: db}, nil
 }
@@ -110,7 +145,7 @@ func OpenMemory() (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	if err := migrate(db); err != nil {
 		return nil, err
 	}
 	return &Store{DB: db}, nil

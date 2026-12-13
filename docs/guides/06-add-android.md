@@ -7,9 +7,9 @@ Time: about 3 minutes, plus 3 more for the optional remote control setup. Androi
 ## Steps
 
 1. On the Android device, install Tailscale (Play Store), sign in, and turn on **Always-on VPN** ([how](01-getting-started.md#two-important-tailscale-settings)).
-2. Download **`Rouse-android-….apk`** from **github.com/Yozway/Rouse/releases/latest** and install it.
+2. Download **`rouse-android.apk`** from **github.com/Yozway/Rouse/releases/latest** and install it.
 3. On your dashboard: **＋ Add device → Android**. A QR code appears.
-4. Open **Rouse** on the Android device → **Control this phone from my Hub** → scan the QR.
+4. Open **Rouse** on the Android device → **Control this phone from my Hub** → scan the QR (or type the Hub address and code).
 5. Follow the checklist (notifications, battery **Don't optimize**). Your dashboard shows **"Connected!"**
 
 Monitoring, files, terminal, lock and alerts now work.
@@ -26,6 +26,11 @@ This lets you see and control the phone's screen from another device.
 4. Done! ✓
 
 **Each time you connect**, the phone shows Android's screen-sharing prompt. Someone must tap **Start now** (or **Entire screen**). This is an Android security rule and can't be skipped.
+
+## You're always in charge at the phone
+Rouse → **Privacy** has switches that always win over the dashboard: **Allow remote control**, **Ask me first**, and **Pause everything**. While anyone is connected, a notification shows who, with a **Stop** button, and the Rouse home screen has **End all sessions now**.
+
+You can also use the phone **as a remote**: Rouse → **Dashboard** opens the full dashboard inside the app.
 
 ## Limits (set by Android)
 - Rouse can't **shut down** or **restart** a phone (Android doesn't allow it without root). **Lock** works.

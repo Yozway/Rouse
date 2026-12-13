@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/hero-dashboard.png" width="860" alt="Rouse dashboard on phone and desktop">
+  <img src="docs/images/hero-dashboard.png" width="860" alt="Rouse dashboard showing four devices">
 </p>
 
 ---
@@ -27,9 +27,12 @@ Rouse is a free, open-source, self-hosted control center for **your own** comput
 | ⌨️ **Terminal** | A real shell (PowerShell, bash, zsh) right in your browser |
 | 📁 **Files** | Browse, upload, and download, with resumable transfers |
 | 🔌 **Power** | Sleep, restart, shut down, lock |
-| 🔔 **Alerts** | Offline, overheating, disk full, battery low → Telegram, ntfy, Discord, or push |
+| 🔔 **Alerts** | Offline, overheating, disk full, battery low → Telegram or Discord |
+| 🧰 **Automate** | Run a script on many devices at once, scheduled wake and shutdown |
+| 💬 **Message** | Chat with whoever is at a device; tags, notes and a 7-day power timeline |
+| 👥 **People** | Accounts with roles (Owner, Admin, Operator, Viewer) and per-group rights |
 
-**No cloud. No accounts. No port forwarding.** Your devices talk to each other privately over [Tailscale](https://tailscale.com).
+**No cloud. No port forwarding.** Your devices talk to each other privately over [Tailscale](https://tailscale.com).
 
 ## How it works
 
@@ -71,8 +74,9 @@ Stuck? → [Troubleshooting](docs/guides/10-troubleshooting.md). Gaming? → [Ga
 ## Security
 
 Rouse can fully control your devices, so it's built to be careful:
-- Only devices **you** paired can use the dashboard. Each one can be revoked instantly.
-- Devices are added with one-time codes and verified with cryptographic keys.
+- Everyone signs in with a username and password. Roles and device groups decide who can do what.
+- Devices join with one-time codes and are verified with cryptographic keys. Any device can be **disconnected** instantly.
+- Every device decides for itself whether it can be controlled. Its own switches always win over the dashboard.
 - Everything travels over Tailscale's encrypted network. **Never port-forward Rouse to the internet.**
 - Someone at a controlled device always sees when a remote session is active. Optional "Ask before remote control".
 - Every action is recorded in the Activity log.
@@ -81,7 +85,15 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
 ## Build it yourself
 
-Every release is built by GitHub Actions. Fork the repo, push a tag, and you get installers for every platform. See [docs/dev/](docs/dev/).
+Every release is built by GitHub Actions. Fork the repo, push a tag, and you get installers for every platform. 
+
+```bash
+make            # dashboard + rouse binary for this machine (needs Go and Node 22)
+make dev        # Hub with 4 fake devices on http://localhost:8765
+make android    # Android APK (needs the Android SDK + NDK)
+```
+
+Releases are **not code-signed** (Windows SmartScreen and macOS Gatekeeper will warn once; the guides show how to get past it). Every download is listed in `SHA256SUMS.txt`, which the installers check. See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is laid out.
 
 ## License
 
