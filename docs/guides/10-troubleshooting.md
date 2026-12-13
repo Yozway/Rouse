@@ -32,12 +32,17 @@ Go through these in order. Most problems are the first three.
 | Can see but can't click (Mac) | Turn on **Accessibility** for Rouse |
 | Wayland asks every time | Tick "Remember" in the share dialog; update your desktop if there's no such option |
 | Android: can see but can't tap | Turn on Rouse in **Accessibility** (and "Allow restricted settings" first on Android 13+) |
-| Laggy | Quality → **Smooth**; check the stats show **Direct**. "Via Hub" is slower |
+| Laggy | Quality → **Smooth**; check the stats show **Direct**. "Via Hub" is slower. Install ffmpeg on the device for H.264 |
+| Stats say JPEG although ffmpeg is installed | Restart Rouse on the device after installing ffmpeg; on Firefox, H.264 decoding may be unavailable, so JPEG is used |
 | "Waiting for someone to accept" | "Ask before remote control" is on for that device. Turn it off in the device's settings if you want unattended access |
 
 ## Terminal or files won't open
 - Try again: session links last 60 seconds.
 - If it says **"Connected via Hub"** and it's slow, the device may not be on Tailscale. Install and sign in to Tailscale there.
+
+## Forgot your password
+- An Owner or Admin can open you in **Settings → People** and tap **New password link**. The link lets you choose a new password.
+- Or, on the Hub machine: `sudo rouse reset-password <username>` prints a temporary password. (Android Hub: open Rouse on the phone → **Dashboard**; you're signed in there automatically as the phone's owner.)
 
 ## Android Hub uses too much battery or gets warm
 - Make sure it's on Wi-Fi, not mobile data.

@@ -1,0 +1,343 @@
+// Remote desktop viewer (03 §6.6). Full-screen stage, floating toolbar, phone trackpad/touch modes.
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { X, Monitor, Gauge, Keyboard, Maximize, Minimize, Clipboard, ChartLine, Command, MousePointer2, Hand, ArrowLeft, Circle, Square, RotateCcw, Lock, Check } from 'lucide-preact';
+import type { Device, Monitor as Mon } from '../api/types';
+import { R, has } from '../api/types';
+import { openWS } from '../lib/session';
+import { JpegDecoder, H264Decoder, h264Supported } from './decoder';
+import { Button, Spinner, Menu } from '../ui/kit';
+import { go } from '../lib/router';
+import { toast } from '../lib/toast';
+import { duration } from '../lib/format';
+
+type Phase = 'ticket' | 'connecting' | 'consent' | 'video' | 'live' | 'ended' | 'error';
+const qualities: [string, string][] = [['auto', 'Auto'], ['sharp', 'Sharp'], ['smooth', 'Smooth'], ['saver', 'Data saver']];
+const isTouch = () => matchMedia('(pointer: coarse)').matches;
+
+export function Viewer({ d }: { d: Device }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const screen = useRef<HTMLDivElement>(null);
+  const ws = useRef<WebSocket | null>(null);
+  const hidden = useRef<HTMLInputElement>(null);
+  const [phase, setPhase] = useState<Phase>('ticket');
+  const [err, setErr] = useState('');
+  const [size, setSize] = useState<[number, number]>([0, 0]);
+  const sizeRef = useRef<[number, number]>([0, 0]);
+  const [mons, setMons] = useState<Mon[]>([]);
+  const [mon, setMon] = useState(0);
+  const [quality, setQuality] = useState(localStorage.getItem('rouse.quality') || 'auto');
+  const [codec, setCodec] = useState('');
+  const [encoder, setEncoder] = useState('');
+  const [direct, setDirect] = useState(false);
+  const [stats, setStats] = useState({ fps: 0, kbps: 0, rtt: 0 });
+  const [showStats, setShowStats] = useState(false);
+  const [bar, setBar] = useState(true);
+  const [full, setFull] = useState(false);
+  const [mode, setMode] = useState<'trackpad' | 'touch'>(d.platform === 'android' ? 'touch' : 'trackpad');
+  const [readOnly, setReadOnly] = useState(!has(d.rights, R.Control));
+  const [remoteClip, setRemoteClip] = useState('');
+  const [started, setStarted] = useState(0);
+  const [n, setN] = useState(0);
+  const [cursor, setCursor] = useState({ x: 0.5, y: 0.5 });
+  const [zoom, setZoom] = useState({ s: 1, x: 0, y: 0 });
+  const [kbLocked, setKbLocked] = useState(false);
+  const android = d.platform === 'android';
+  const touch = isTouch();
+  const ackT = useRef(new Map<number, number>());
+
+  const send = (m: object) => { const w = ws.current; if (w?.readyState === WebSocket.OPEN) w.send(JSON.stringify(m)); };
+
+  // Connect.
+  useEffect(() => {
+    let closed = false;
+    let dec: JpegDecoder | H264Decoder | null = null;
+    let bytes = 0, frames = 0;
+    setPhase('ticket'); setErr('');
+    const wantCodec = h264Supported() && (d.capabilities?.codecs ?? []).includes('h264') ? 'h264' : 'jpeg';
+    const statT = setInterval(() => { setStats((s) => ({ ...s, fps: frames / 2, kbps: (bytes * 8) / 2000 })); frames = 0; bytes = 0; }, 2000);
+    const consentT = setTimeout(() => { if (!closed) setPhase((p) => (p === 'connecting' ? 'consent' : p)); }, 1500);
+    openWS(d.id, 'desktop', '', readOnly).then(({ ws: s, direct }) => {
+      if (closed) { s.close(); return; }
+      ws.current = s; setDirect(direct); setPhase('connecting');
+      const ctx = () => canvas.current!.getContext('2d', { alpha: false })!;
+      const sink = {
+        get ctx() { return ctx(); },
+        ack: (seq: number) => { s.readyState === 1 && s.send(JSON.stringify({ t: 'ack', seq })); const t0 = ackT.current.get(seq); if (t0) { ackT.current.delete(seq); setStats((x) => ({ ...x, rtt: Math.round(performance.now() - t0) })); } },
+        onFrame: () => { frames++; },
+        onError: (m: string) => { if (wantCodec === 'h264') { send({ t: 'start', mon, quality, codec: 'jpeg', maxW: maxW() }); } else setErr(m); },
+      };
+      s.onopen = () => s.send(JSON.stringify({ t: 'start', mon, quality, codec: wantCodec, maxW: maxW() }));
+      s.onmessage = (ev) => {
+        if (typeof ev.data !== 'string') {
+          bytes += ev.data.byteLength;
+          const t = new Uint8Array(ev.data, 0, 1)[0];
+          if (t === 2 || t === 3) { const seq = new DataView(ev.data).getUint32(t === 2 ? 1 : 2); if (ackT.current.size < 50) ackT.current.set(seq, performance.now()); }
+          dec?.push(ev.data);
+          return;
+        }
+        let m: any;
+        try { m = JSON.parse(ev.data); } catch { return; }
+        switch (m.t) {
+          case 'hello': {
+            setMons(m.monitors ?? []); setMon(m.mon ?? 0); setCodec(m.codec); setEncoder(m.encoder ?? ''); setReadOnly(!!m.readOnly);
+            resize(m.w, m.h);
+            dec?.close();
+            dec = m.codec === 'h264' ? new H264Decoder(sink, () => sizeRef.current) : new JpegDecoder(sink);
+            setPhase('live'); setStarted((x) => x || Date.now());
+            screen.current?.focus();
+            break;
+          }
+          case 'size': resize(m.w, m.h); break;
+          case 'codec': dec?.close(); dec = new JpegDecoder(sink); setCodec('jpeg'); break;
+          case 'clip': setRemoteClip(m.text); navigator.clipboard?.writeText(m.text).catch(() => {}); break;
+          case 'stats': break;
+          case 'error': setErr(m.message); setPhase('error'); break;
+        }
+      };
+      s.onclose = () => { if (!closed) setPhase((p) => (p === 'error' ? p : p === 'live' ? 'ended' : (setErr((e) => e || 'The connection closed before the session started.'), 'error'))); };
+    }).catch((e) => { if (!closed) { setErr(e.code === 'cancelled' ? 'Cancelled.' : e.message); setPhase('error'); } });
+    return () => { closed = true; clearInterval(statT); clearTimeout(consentT); ws.current?.close(); ws.current = null; dec?.close(); };
+  }, [d.id, n]);
+
+  const maxW = () => Math.round(Math.max(screen.current?.clientWidth ?? innerWidth, 1280) * Math.min(2, devicePixelRatio || 1));
+  const resize = (w: number, h: number) => {
+    sizeRef.current = [w, h]; setSize([w, h]);
+    const c = canvas.current!;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  };
+
+  // Toolbar auto-hide after 2 s idle; revealed near the top edge.
+  useEffect(() => {
+    if (phase !== 'live' || touch) return;
+    let t = window.setTimeout(() => setBar(false), 2000);
+    const mv = (e: PointerEvent) => { if (e.clientY < 64) { setBar(true); clearTimeout(t); t = window.setTimeout(() => setBar(false), 2000); } };
+    window.addEventListener('pointermove', mv);
+    return () => { clearTimeout(t); window.removeEventListener('pointermove', mv); };
+  }, [phase]);
+
+  // Full screen state.
+  useEffect(() => {
+    const f = () => { setFull(!!document.fullscreenElement); if (!document.fullscreenElement) { (navigator as any).keyboard?.unlock?.(); setKbLocked(false); } };
+    document.addEventListener('fullscreenchange', f);
+    return () => document.removeEventListener('fullscreenchange', f);
+  }, []);
+
+  // Keyboard: physical keys go to the remote while the screen has focus. Ctrl+Alt+Shift exits.
+  useEffect(() => {
+    const el = screen.current;
+    if (!el || phase !== 'live' || readOnly) return;
+    const held = new Set<string>();
+    const kd = (e: KeyboardEvent) => {
+      if (e.target === hidden.current) return;
+      if (e.ctrlKey && e.altKey && e.shiftKey) { release(); el.blur(); toast('Keyboard released', 'info'); return; }
+      e.preventDefault();
+      if (android) { if (e.key.length === 1) send({ t: 'text', s: e.key }); else send({ t: 'kd', code: e.code }); return; }
+      held.add(e.code); send({ t: 'kd', code: e.code });
+    };
+    const ku = (e: KeyboardEvent) => { if (e.target === hidden.current || android) return; e.preventDefault(); held.delete(e.code); send({ t: 'ku', code: e.code }); };
+    const release = () => { for (const c of held) send({ t: 'ku', code: c }); held.clear(); };
+    el.addEventListener('keydown', kd); el.addEventListener('keyup', ku); el.addEventListener('blur', release);
+    return () => { release(); el.removeEventListener('keydown', kd); el.removeEventListener('keyup', ku); el.removeEventListener('blur', release); };
+  }, [phase, readOnly]);
+
+  // Pointer input.
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el || phase !== 'live' || readOnly) return;
+    const norm = (e: { clientX: number; clientY: number }) => {
+      const r = el.getBoundingClientRect();
+      return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+    };
+    let pending: { x: number; y: number } | null = null, raf = 0;
+    const flush = () => { raf = 0; if (pending) { send({ t: 'mm', ...pending }); pending = null; } };
+    const move = (p: { x: number; y: number }) => { pending = p; if (!raf) raf = requestAnimationFrame(flush); };
+    const cleanup: (() => void)[] = [];
+    const on = <K extends keyof HTMLElementEventMap>(t: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { el.addEventListener(t, f as any, o); cleanup.push(() => el.removeEventListener(t, f as any)); };
+
+    if (!touch) {
+      // Mouse: absolute.
+      on('pointermove', (e) => { if (e.pointerType === 'mouse' || e.pointerType === 'pen') move(norm(e)); });
+      on('pointerdown', (e) => { if (e.pointerType === 'touch') return; e.preventDefault(); screen.current?.focus(); flush(); send({ t: 'mm', ...norm(e) }); android ? null : send({ t: 'md', b: e.button }); el.setPointerCapture(e.pointerId); if (android) startA = { ...norm(e), t: performance.now() }; });
+      on('pointerup', (e) => { if (e.pointerType === 'touch') return; e.preventDefault(); if (android && startA) { androidGesture(startA, norm(e)); startA = null; } else send({ t: 'mu', b: e.button }); });
+      on('contextmenu', (e) => e.preventDefault());
+      let acc = 0, accX = 0;
+      on('wheel', (e) => {
+        e.preventDefault();
+        const k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+        acc += e.deltaY * k; accX += e.deltaX * k;
+        const dy = Math.trunc(acc / 100), dx = Math.trunc(accX / 100);
+        if (dy || dx) { send({ t: 'wh', dx, dy }); acc -= dy * 100; accX -= dx * 100; }
+      }, { passive: false });
+    } else {
+      // Touch: trackpad (relative) or touch (absolute) mode; Android targets get gestures.
+      let pts = new Map<number, { x: number; y: number; sx: number; sy: number }>();
+      let t0 = 0, moved = false, twoMoved = false, lastScrollY = 0, longT = 0, dragging = false, pinch0 = 0, zoom0 = zoom;
+      on('pointerdown', (e) => {
+        e.preventDefault(); el.setPointerCapture(e.pointerId);
+        pts.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
+        if (pts.size === 1) {
+          t0 = performance.now(); moved = false; twoMoved = false; dragging = false;
+          if (mode === 'trackpad' && !android) longT = window.setTimeout(() => { if (!moved) { dragging = true; send({ t: 'md', b: 0 }); navigator.vibrate?.(10); } }, 450);
+          if (mode === 'touch' && !android) { const p = norm(e); setCursor(p); send({ t: 'mm', ...p }); }
+        }
+        if (pts.size === 2) { clearTimeout(longT); const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zoom0 = zoom; lastScrollY = (a.y + b.y) / 2; }
+      });
+      on('pointermove', (e) => {
+        const p = pts.get(e.pointerId);
+        if (!p) return;
+        const dx = e.clientX - p.x, dy = e.clientY - p.y;
+        p.x = e.clientX; p.y = e.clientY;
+        if (Math.hypot(e.clientX - p.sx, e.clientY - p.sy) > 8) { moved = true; if (!dragging) clearTimeout(longT); }
+        if (pts.size === 2) {
+          const [a, b] = [...pts.values()];
+          const dist = Math.hypot(a.x - b.x, a.y - b.y);
+          const my = (a.y + b.y) / 2;
+          if (Math.abs(dist - pinch0) > 30) { setZoom({ ...zoom0, s: Math.max(1, Math.min(4, zoom0.s * (dist / pinch0))) }); twoMoved = true; return; }
+          const step = my - lastScrollY;
+          if (Math.abs(step) > 24 && !android) { send({ t: 'wh', dx: 0, dy: step > 0 ? -1 : 1 }); lastScrollY = my; twoMoved = true; }
+          return;
+        }
+        if (mode === 'trackpad' && !android) {
+          const r = el.getBoundingClientRect();
+          setCursor((c) => { const n = { x: Math.max(0, Math.min(1, c.x + (dx * 1.6) / r.width)), y: Math.max(0, Math.min(1, c.y + (dy * 1.6) / r.height)) }; move(n); return n; });
+        } else if (!android) { const n = norm(e); setCursor(n); move(n); }
+      });
+      const up = (e: PointerEvent) => {
+        const p = pts.get(e.pointerId);
+        if (!p) return;
+        const count = pts.size;
+        pts.delete(e.pointerId);
+        clearTimeout(longT);
+        const dt = performance.now() - t0;
+        if (android && count === 1) { const r = el.getBoundingClientRect(); androidGesture({ x: (p.sx - r.left) / r.width, y: (p.sy - r.top) / r.height, t: t0 }, norm(e)); return; }
+        if (count === 2 && pts.size === 1 && !twoMoved && dt < 300) { send({ t: 'md', b: 2 }); send({ t: 'mu', b: 2 }); return; }
+        if (pts.size > 0) return;
+        if (dragging) { send({ t: 'mu', b: 0 }); dragging = false; return; }
+        if (!moved && dt < 300 && count === 1) { flush(); send({ t: 'md', b: 0 }); send({ t: 'mu', b: 0 }); }
+      };
+      on('pointerup', up); on('pointercancel', up);
+      cleanup.push(() => { pts = new Map(); });
+    }
+    let startA: { x: number; y: number; t: number } | null = null;
+    function androidGesture(a: { x: number; y: number; t: number }, b: { x: number; y: number }) {
+      const ms = performance.now() - a.t;
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      if (dist < 0.02) send(ms > 500 ? { t: 'long', x: a.x, y: a.y } : { t: 'tap', x: a.x, y: a.y });
+      else send({ t: 'swipe', x: a.x, y: a.y, x2: b.x, y2: b.y, ms: Math.min(2000, Math.max(100, ms)) });
+    }
+    return () => { cleanup.forEach((f) => f()); cancelAnimationFrame(raf); };
+  }, [phase, mode, readOnly, touch, zoom.s]);
+
+  const end = () => { ws.current?.close(); setPhase('ended'); };
+  const leave = () => { ws.current?.close(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); go(`/d/${d.id}`); };
+  const toggleFull = async () => {
+    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return; }
+    await document.documentElement.requestFullscreen?.().catch(() => {});
+    try { (window.screen as any).orientation?.lock?.('landscape').catch(() => {}); } catch { /* not supported */ }
+  };
+  const lockKeys = async () => {
+    const kb = (navigator as any).keyboard;
+    if (!kb?.lock) { toast('This browser can\'t capture system keys. Chrome and Edge can, in full screen.', 'info'); return; }
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen().catch(() => {});
+    await kb.lock(); setKbLocked(true); toast('System keys like Alt+Tab now go to ' + d.name, 'info');
+  };
+  const sendClip = async () => {
+    try { const t = await navigator.clipboard.readText(); send({ t: 'clip', text: t }); toast('Clipboard sent'); }
+    catch { const t = prompt('Paste the text to send to ' + d.name); if (t) { send({ t: 'clip', text: t }); toast('Clipboard sent'); } }
+  };
+  const key = (code: string) => { send({ t: 'kd', code }); send({ t: 'ku', code }); };
+  const combo = (...codes: string[]) => { codes.forEach((c) => send({ t: 'kd', code: c })); [...codes].reverse().forEach((c) => send({ t: 'ku', code: c })); };
+
+  const [w, h] = size;
+  const steps = [
+    { l: 'Checking permission', done: phase !== 'ticket' },
+    { l: direct ? 'Connecting directly' : 'Connecting via your Hub', done: phase === 'video' || phase === 'live' },
+    { l: 'Starting video', done: phase === 'live' },
+  ];
+  return (
+    <div class="stage" role="application" aria-label={`Remote control of ${d.name}`}>
+      <div class="screen" ref={screen} tabIndex={0} style={{ cursor: touch ? 'default' : readOnly ? 'default' : 'none' }}>
+        <canvas ref={canvas} style={{ visibility: phase === 'live' ? 'visible' : 'hidden', cursor: touch || readOnly ? 'default' : 'crosshair', transform: zoom.s > 1 ? `scale(${zoom.s})` : undefined, transformOrigin: `${cursor.x * 100}% ${cursor.y * 100}%` }} />
+        {touch && mode === 'trackpad' && !android && phase === 'live' && <CursorDot c={cursor} canvas={canvas.current} />}
+        {showStats && phase === 'live' && <div class="statsbox">{w}×{h} · {stats.fps.toFixed(0)} fps · {(stats.kbps / 1000).toFixed(1)} Mbps · {stats.rtt} ms · {direct ? 'Direct' : 'Via Hub'} · {codec === 'h264' ? `H.264${encoder ? ` (${encoder})` : ''}` : 'JPEG'}</div>}
+        {phase === 'live' && !touch && !readOnly && <div class="hint-exit">Exit control: Ctrl+Alt+Shift</div>}
+        {phase === 'live' && readOnly && <div class="hint-exit">View only</div>}
+        {phase !== 'live' && (
+          <div class="connect" aria-live="polite">
+            <h1 class="t2">{d.name}</h1>
+            {(phase === 'ticket' || phase === 'connecting' || phase === 'video') && <>
+              <Spinner size={40} />
+              <div class="steps">{steps.map((s) => <div class={s.done ? 'ok' : ''}>{s.done ? <Check size={14} /> : <Circle size={10} />} {s.l}</div>)}</div>
+              <Button variant="ghost" onClick={leave} style={{ color: '#EEF0F4' }}>Cancel</Button>
+            </>}
+            {phase === 'consent' && <><Spinner size={40} /><p>Waiting for someone at {d.name} to accept…</p><p class="caption" style={{ color: '#A3AAB8' }}>If nobody answers in 30 seconds, the request is refused.</p><Button variant="ghost" style={{ color: '#EEF0F4' }} onClick={leave}>Cancel</Button></>}
+            {phase === 'error' && <><p style={{ color: '#F87171', maxWidth: 420 }}>{err || 'Something went wrong.'}</p><div class="row"><Button onClick={leave}>Back to device</Button><Button variant="primary" onClick={() => setN(n + 1)}>Try again</Button></div></>}
+            {phase === 'ended' && <><p class="t3">Session ended{started ? ` · ${duration((Date.now() - started) / 1000)}` : ''}</p><div class="row"><Button onClick={leave}>Back to device</Button><Button variant="primary" onClick={() => { setStarted(0); setN(n + 1); }}><RotateCcw size={18} />Reconnect</Button></div></>}
+          </div>
+        )}
+        {phase === 'live' && !touch && (
+          <div class={`toolbar ${bar ? '' : 'hidden'}`} role="toolbar" aria-label="Remote control" onPointerEnter={() => setBar(true)}>
+            {mons.length > 1 && <Menu label="Choose screen" icon={<Monitor size={20} />}>{mons.map((m, i) => <button role="menuitem" onClick={() => { setMon(i); send({ t: 'mon', mon: i }); }}>{i === mon && <Check size={16} />}{m.name || `Screen ${i + 1}`} · {m.w}×{m.h}</button>)}</Menu>}
+            <Menu label="Quality" icon={<Gauge size={20} />}>{qualities.map(([k, l]) => <button role="menuitem" onClick={() => { setQuality(k); localStorage.setItem('rouse.quality', k); send({ t: 'quality', quality: k }); }}>{quality === k && <Check size={16} />}{l}</button>)}</Menu>
+            {!readOnly && !android && d.platform === 'windows' && <Button variant="icon" aria-label="Send Ctrl+Alt+Del" title="Ctrl+Alt+Del" onClick={() => send({ t: 'cad' })}><Command size={20} /></Button>}
+            {!readOnly && <Button variant="icon" aria-label="Send my clipboard" title={remoteClip ? 'Clipboard synced' : 'Send clipboard'} onClick={sendClip}><Clipboard size={20} /></Button>}
+            {!readOnly && <Button variant="icon" aria-label={kbLocked ? 'System keys captured' : 'Capture system keys'} title="Keyboard lock" aria-pressed={kbLocked} onClick={lockKeys}><Lock size={20} /></Button>}
+            <Button variant="icon" aria-label="Show stats" aria-pressed={showStats} onClick={() => setShowStats(!showStats)}><ChartLine size={20} /></Button>
+            <Button variant="icon" aria-label={full ? 'Exit full screen' : 'Full screen'} onClick={toggleFull}>{full ? <Minimize size={20} /> : <Maximize size={20} />}</Button>
+            <span class="sep" />
+            <Button variant="danger" size="s" onClick={end}><X size={16} />End</Button>
+          </div>
+        )}
+        {phase === 'live' && touch && zoom.s > 1 && <Button size="s" style={{ position: 'absolute', top: 12, right: 12, zIndex: 5 }} onClick={() => setZoom({ s: 1, x: 0, y: 0 })}>Reset zoom</Button>}
+      </div>
+      {phase === 'live' && touch && (
+        <div class="mbar" role="toolbar" aria-label="Remote control">
+          {!readOnly && <Button variant="icon" aria-label="Keyboard" onClick={() => hidden.current?.focus()}><Keyboard size={20} /></Button>}
+          {android ? <>
+            <Button variant="icon" aria-label="Back" onClick={() => send({ t: 'global', a: 'back' })}><ArrowLeft size={20} /></Button>
+            <Button variant="icon" aria-label="Home" onClick={() => send({ t: 'global', a: 'home' })}><Circle size={20} /></Button>
+            <Button variant="icon" aria-label="Recent apps" onClick={() => send({ t: 'global', a: 'recents' })}><Square size={20} /></Button>
+          </> : !readOnly && <div class="keybar">
+            {[['Esc', 'Escape'], ['Tab', 'Tab'], ['⌫', 'Backspace'], ['↵', 'Enter'], ['←', 'ArrowLeft'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ['→', 'ArrowRight']].map(([l, c]) => <button onClick={() => key(c)}>{l}</button>)}
+            <button onClick={() => combo('ControlLeft', 'KeyC')}>Ctrl C</button>
+            <button onClick={() => combo('ControlLeft', 'KeyV')}>Ctrl V</button>
+            <button onClick={() => combo(d.platform === 'darwin' ? 'MetaLeft' : 'MetaLeft')}>{d.platform === 'darwin' ? '⌘' : 'Win'}</button>
+            {d.platform === 'windows' && <button onClick={() => send({ t: 'cad' })}>Ctrl Alt Del</button>}
+            {Array.from({ length: 12 }, (_, i) => <button onClick={() => key('F' + (i + 1))}>F{i + 1}</button>)}
+          </div>}
+          {!android && <Button variant="icon" aria-label={mode === 'trackpad' ? 'Switch to touch mode' : 'Switch to trackpad mode'} onClick={() => setMode(mode === 'trackpad' ? 'touch' : 'trackpad')}>{mode === 'trackpad' ? <MousePointer2 size={20} /> : <Hand size={20} />}</Button>}
+          <Menu up label="More" >
+            {qualities.map(([k, l]) => <button role="menuitem" onClick={() => { setQuality(k); send({ t: 'quality', quality: k }); }}>{quality === k && <Check size={16} />}Quality: {l}</button>)}
+            {mons.length > 1 && <hr />}
+            {mons.length > 1 && mons.map((m, i) => <button role="menuitem" onClick={() => { setMon(i); send({ t: 'mon', mon: i }); }}>{i === mon && <Check size={16} />}{m.name || `Screen ${i + 1}`}</button>)}
+            <hr />
+            {!readOnly && <button role="menuitem" onClick={sendClip}><Clipboard size={16} />Send clipboard</button>}
+            <button role="menuitem" onClick={() => setShowStats(!showStats)}><ChartLine size={16} />{showStats ? 'Hide' : 'Show'} stats</button>
+            <button role="menuitem" onClick={toggleFull}><Maximize size={16} />Full screen</button>
+          </Menu>
+          <span class="grow" />
+          <Button variant="danger" size="s" onClick={end}>End</Button>
+          <input ref={hidden} class="hidden-input" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellcheck={false} aria-label="Type to the remote device"
+            onInput={(e) => { const el = e.target as HTMLInputElement; if (el.value) send({ t: 'text', s: el.value }); el.value = ''; }}
+            onKeyDown={(e) => { if (e.key === 'Backspace' || e.key === 'Enter') { e.preventDefault(); key(e.key === 'Enter' ? 'Enter' : 'Backspace'); } }} />
+        </div>
+      )}
+      {phase === 'live' && touch && localStorage.getItem('rouse.rotateHint') !== '1' && innerHeight > innerWidth && (
+        <div class="toast info" style={{ position: 'absolute', top: 12, left: 12, right: 12, zIndex: 6 }} onClick={() => localStorage.setItem('rouse.rotateHint', '1')}>
+          Turn your phone sideways for a bigger view.<Button size="s" variant="ghost" onClick={() => localStorage.setItem('rouse.rotateHint', '1')}>OK</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CursorDot({ c, canvas }: { c: { x: number; y: number }; canvas: HTMLCanvasElement | null }) {
+  if (!canvas) return null;
+  const r = canvas.getBoundingClientRect();
+  const p = canvas.parentElement!.getBoundingClientRect();
+  return (
+    <svg class="vcursor" style={{ left: r.left - p.left + c.x * r.width, top: r.top - p.top + c.y * r.height }} viewBox="0 0 18 18" aria-hidden="true">
+      <path d="M2 2l12 5-5 2-2 5z" fill="#fff" stroke="#000" stroke-width="1.2" stroke-linejoin="round" />
+    </svg>
+  );
+}
