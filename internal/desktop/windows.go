@@ -37,10 +37,6 @@ var (
 	procCloseDesktop        = user32.NewProc("CloseDesktop")
 )
 
-// CADHook, when set, performs Ctrl+Alt+Del from the SYSTEM service
-// (SendSAS only works there). The helper forwards the request.
-var CADHook func()
-
 // SendSAS is called by the service.
 func SendSAS() error {
 	if err := procSendSAS.Find(); err != nil {
