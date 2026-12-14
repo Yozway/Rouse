@@ -50,7 +50,8 @@ jobs:
           - { runner: ubuntu-latest, goos: windows, goarch: arm64, name: rouse-windows-arm64.exe, cgo: '0', extra: '-H windowsgui' }
           # macOS screen capture needs cgo, so these build on Apple runners.
           - { runner: macos-latest, goos: darwin, goarch: arm64, name: rouse-darwin-arm64, cgo: '1' }
-          - { runner: macos-13, goos: darwin, goarch: amd64, name: rouse-darwin-amd64, cgo: '1' }
+          # Intel Macs: cross-compiled on Apple Silicon (clang targets x86_64).
+          - { runner: macos-latest, goos: darwin, goarch: amd64, name: rouse-darwin-amd64, cgo: '1', cc: 'clang -arch x86_64' }
     steps:
       - uses: actions/checkout@v4
       - name: Version
@@ -68,6 +69,7 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           GOARM: ${{ matrix.goarm }}
           CGO_ENABLED: ${{ matrix.cgo }}
+          CC: ${{ matrix.cc || 'cc' }}
           PUB: ${{ vars.ROUSE_RELEASE_PUB }}
         run: |
           go build -trimpath \
