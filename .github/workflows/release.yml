@@ -1,20 +1,29 @@
 name: Release
 
-# Push a tag like v1.0.0 to publish binaries, the Android APK and the installers.
+# Publishes binaries, the Android APK and the installers as a GitHub release.
+# Either push a tag like v1.0.0, or set the version in VERSION and push to the
+# `release` branch (the release then creates the tag itself).
 on:
   push:
     tags: ['v*']
+    branches: [release]
 
 permissions:
   contents: write
   id-token: write
   attestations: write
 
+env:
+  # Tag name when triggered by a tag; otherwise filled from VERSION in each job.
+  REL: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+
 jobs:
   web:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Version
+        run: '[ -n "$REL" ] || echo "REL=$(tr -d "[:space:]" < VERSION)" >> "$GITHUB_ENV"'
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -41,9 +50,12 @@ jobs:
           - { runner: ubuntu-latest, goos: windows, goarch: arm64, name: rouse-windows-arm64.exe, cgo: '0', extra: '-H windowsgui' }
           # macOS screen capture needs cgo, so these build on Apple runners.
           - { runner: macos-latest, goos: darwin, goarch: arm64, name: rouse-darwin-arm64, cgo: '1' }
-          - { runner: macos-13, goos: darwin, goarch: amd64, name: rouse-darwin-amd64, cgo: '1' }
+          # Intel Macs: cross-compiled on Apple Silicon (clang targets x86_64).
+          - { runner: macos-latest, goos: darwin, goarch: amd64, name: rouse-darwin-amd64, cgo: '1', cc: 'clang -arch x86_64' }
     steps:
       - uses: actions/checkout@v4
+      - name: Version
+        run: '[ -n "$REL" ] || echo "REL=$(tr -d "[:space:]" < VERSION)" >> "$GITHUB_ENV"'
       - uses: actions/download-artifact@v4
         with:
           name: webui-dist
@@ -57,10 +69,11 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           GOARM: ${{ matrix.goarm }}
           CGO_ENABLED: ${{ matrix.cgo }}
+          CC: ${{ matrix.cc || 'cc' }}
           PUB: ${{ vars.ROUSE_RELEASE_PUB }}
         run: |
           go build -trimpath \
-            -ldflags "-s -w -X main.version=${GITHUB_REF_NAME} -X github.com/yozway/rouse/internal/agent.ReleasePubKey=${PUB} ${{ matrix.extra }}" \
+            -ldflags "-s -w -X main.version=${REL} -X github.com/yozway/rouse/internal/agent.ReleasePubKey=${PUB} ${{ matrix.extra }}" \
             -o dist/${{ matrix.name }} ./cmd/rouse
       - uses: actions/upload-artifact@v4
         with:
@@ -72,6 +85,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Version
+        run: '[ -n "$REL" ] || echo "REL=$(tr -d "[:space:]" < VERSION)" >> "$GITHUB_ENV"'
       - uses: actions/download-artifact@v4
         with:
           name: webui-dist
@@ -85,7 +100,7 @@ jobs:
           java-version: 17
       - name: Go core library
         # GitHub's Ubuntu runner ships the Android SDK and NDK preinstalled.
-        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" make aar VERSION=${GITHUB_REF_NAME}
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" make aar VERSION=${REL}
       - name: Decode signing key (optional)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -97,7 +112,7 @@ jobs:
       - name: Build APK
         working-directory: android
         env:
-          ROUSE_VERSION: ${{ github.ref_name }}
+          ROUSE_VERSION: ${{ env.REL }}
           ROUSE_VERSION_CODE: ${{ github.run_number }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -115,6 +130,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Version
+        run: '[ -n "$REL" ] || echo "REL=$(tr -d "[:space:]" < VERSION)" >> "$GITHUB_ENV"'
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -136,4 +153,4 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Rouse $GITHUB_REF_NAME" --generate-notes --verify-tag
+        run: gh release create "$REL" dist/* --title "Rouse $REL" --notes-file .github/release-notes.md --generate-notes --target "$GITHUB_SHA"
