@@ -68,6 +68,13 @@ func main() {
 	case "agent":
 		err = runForeground("agent", args)
 	case "run":
+		// The installed service starts us as `rouse run`; under the service
+		// manager we must report "running" through it (Windows otherwise
+		// leaves the service at StartPending and can't stop it cleanly).
+		if isService() {
+			runService()
+			return
+		}
 		err = runForeground("", args)
 	case "enroll":
 		err = cmdEnroll(args)
