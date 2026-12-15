@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yozway/rouse/internal/agent"
+	"github.com/yozway/rouse/internal/store"
 )
 
 // SetLocalAgent lets the Hub serve its own device's sessions in-process.
@@ -115,7 +116,9 @@ func (h *Hub) Handler(agentMux func(*http.ServeMux)) http.Handler {
 	if h.opt.Dev {
 		hd = devCORS(hd)
 	}
-	return securityHeaders(hd)
+	// Like agents, the Hub only answers on loopback, LAN and Tailscale.
+	// Tailscale Serve/Funnel and local reverse proxies connect via loopback.
+	return agent.LocalOnly(securityHeaders(hd))
 }
 
 // tunnelFilesAuth: OPTIONS pass (CORS preflight); others need sign-in.
@@ -129,7 +132,7 @@ func (h *Hub) tunnelFilesAuth(w http.ResponseWriter, r *http.Request) {
 		h.mu.RLock()
 		d := h.devices[id]
 		h.mu.RUnlock()
-		if d == nil || !ctxOf(r).can(d, 32 /*RFiles*/) {
+		if d == nil || !ctxOf(r).can(d, store.RFiles) {
 			writeErr(w, errForbidden)
 			return
 		}
@@ -167,7 +170,7 @@ func (h *Hub) apiUpdateInfo(w http.ResponseWriter, r *http.Request) {
 
 func devCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if o := r.Header.Get("Origin"); strings.HasPrefix(o, "http://localhost:5173") || strings.HasPrefix(o, "http://127.0.0.1:5173") {
+		if o := r.Header.Get("Origin"); o == "http://localhost:5173" || o == "http://127.0.0.1:5173" {
 			w.Header().Set("Access-Control-Allow-Origin", o)
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Upload-Offset, Upload-Length")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")

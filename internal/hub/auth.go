@@ -63,9 +63,22 @@ func (h *Hub) authenticate(tok, ip string) (*reqCtx, error) {
 	if err != nil || u.Disabled {
 		return nil, errAuth
 	}
+	// Sliding expiry, but never past an absolute cap from sign-in.
+	maxAge := maxSessionAge
+	if d := time.Duration(h.settings().SessionDays) * 24 * time.Hour; d > maxAge {
+		maxAge = d
+	}
+	hardEnd := time.UnixMilli(se.CreatedAt).Add(maxAge)
+	if time.Now().After(hardEnd) {
+		_ = h.st.DeleteSession(se.ID)
+		return nil, errAuth
+	}
 	if time.Since(time.UnixMilli(se.LastSeen)) > time.Minute || se.IP != ip {
-		exp := time.Now().Add(time.Duration(h.settings().SessionDays) * 24 * time.Hour).UnixMilli()
-		h.st.TouchSession(se.ID, ip, exp)
+		exp := time.Now().Add(time.Duration(h.settings().SessionDays) * 24 * time.Hour)
+		if exp.After(hardEnd) {
+			exp = hardEnd
+		}
+		h.st.TouchSession(se.ID, ip, exp.UnixMilli())
 	}
 	return &reqCtx{User: u, Session: se, Rights: h.st.RightsFor(u), IP: ip}, nil
 }
@@ -74,7 +87,7 @@ func (h *Hub) authenticate(tok, ip string) (*reqCtx, error) {
 func (h *Hub) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok := bearer(r)
-		if tok == "" {
+		if tok == "" && queryTokenAllowed(r) {
 			tok = r.URL.Query().Get("access_token") // downloads opened as plain links
 		}
 		c, err := h.authenticate(tok, clientIP(r))
@@ -86,7 +99,18 @@ func (h *Hub) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-var usernameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{2,32}$`)
+// maxSessionAge caps how long one sign-in lasts, however often it is used.
+const maxSessionAge = 90 * 24 * time.Hour
+
+// queryTokenAllowed: a token in the URL is only accepted where the browser
+// can't send a header (file relay, <img> QR codes). Elsewhere it would leak
+// into logs and history for no reason.
+func queryTokenAllowed(r *http.Request) bool {
+	p := r.URL.Path
+	return strings.HasPrefix(p, "/api/tunnel/") || (r.Method == http.MethodGet && p == "/api/qr")
+}
+
+var usernameRe =regexp.MustCompile(`^[A-Za-z0-9._-]{2,32}$`)
 
 func validPassword(p string) *apiErr {
 	if len(p) < 8 {
@@ -233,6 +257,13 @@ func (h *Hub) apiLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	// Also limit per account, so guessing from many IPs (e.g. a whole
+	// LAN or tailnet) can't hammer one password.
+	acct := "user:" + strings.ToLower(strings.TrimSpace(in.Username))
+	if !h.loginLimit.Allow(acct) {
+		writeErr(w, errTooMany)
+		return
+	}
 	u, err := h.st.UserByName(strings.TrimSpace(in.Username))
 	if err != nil {
 		secure.DummyPasswordCheck()
@@ -249,6 +280,7 @@ func (h *Hub) apiLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.loginLimit.Reset(ip)
+	h.loginLimit.Reset(acct)
 	tok, se, err := h.newSession(u, in.BrowserName, r)
 	if err != nil {
 		writeErr(w, err)
@@ -305,6 +337,10 @@ func (h *Hub) revokeSession(sid string) {
 
 // GET /api/invite/{code} 🔓 → who is being invited
 func (h *Hub) apiInviteInfo(w http.ResponseWriter, r *http.Request) {
+	if !h.codeLimit.Allow(clientIP(r)) {
+		writeErr(w, errTooMany)
+		return
+	}
 	inv := h.lookupInvite(r.PathValue("code"))
 	if inv == nil {
 		writeErr(w, errf(404, "bad_invite", "This invite link has expired or was already used.", "Ask for a new invite link."))
@@ -363,6 +399,10 @@ func (h *Hub) apiInviteAccept(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	delete(h.invites, secure.HashToken(secure.NormalizeCode(in.Code)))
 	h.mu.Unlock()
+	// A new password (invite = password reset) signs out every old sign-in.
+	for _, sid := range h.st.DeleteUserSessions(u.ID) {
+		h.revokeSession(sid)
+	}
 	tok, se, err := h.newSession(u, in.BrowserName, r)
 	if err != nil {
 		writeErr(w, err)

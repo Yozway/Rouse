@@ -346,7 +346,8 @@ func (h *Hub) apiPower(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errOffline)
 		return
 	}
-	res, err := a.call(proto.Command{Action: "power", Op: in.Op}, 15*time.Second)
+	// Allow time for an "Ask first" prompt on the device (30 s).
+	res, err := a.call(proto.Command{Action: "power", Op: in.Op, User: displayName(ctxOf(r).User)}, 45*time.Second)
 	if err != nil {
 		h.auditResult(r, d.ID, "power."+in.Op, "", "failed")
 		writeErr(w, err)
@@ -400,7 +401,7 @@ func (h *Hub) apiUpdateDevice(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errOffline)
 		return
 	}
-	res, err := a.call(proto.Command{Action: "update"}, 15*time.Second)
+	res, err := a.call(proto.Command{Action: "update", User: displayName(ctxOf(r).User)}, 45*time.Second)
 	if err != nil {
 		writeErr(w, err)
 		return

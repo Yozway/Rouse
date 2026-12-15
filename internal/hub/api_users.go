@@ -149,7 +149,7 @@ func (h *Hub) newInvite(userID, by string) string {
 	code := secure.NewCode()
 	h.mu.Lock()
 	for k, v := range h.invites {
-		if v.UserID == userID {
+		if v.UserID == userID || time.Now().After(v.Expires) {
 			delete(h.invites, k)
 		}
 	}

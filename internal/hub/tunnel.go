@@ -177,12 +177,7 @@ func (h *Hub) handleTunnelFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ac.Close()
-	hdr := map[string]string{}
-	for _, k := range []string{"Authorization", "Content-Type", "Upload-Offset", "Upload-Length", "Range"} {
-		if v := r.Header.Get(k); v != "" {
-			hdr[k] = v
-		}
-	}
+	hdr := relayHeaders(r)
 	if err := ac.WriteJSON(map[string]any{"headers": hdr}); err != nil {
 		writeErr(w, errOffline)
 		return
@@ -227,6 +222,22 @@ func (h *Hub) handleTunnelFiles(w http.ResponseWriter, r *http.Request) {
 			fl.Flush()
 		}
 	}
+}
+
+// relayHeaders picks the request headers the device needs. Only the agent's
+// own files-session token may travel to the device, never the caller's Hub
+// sign-in (Bearer) token: a device must not be able to act as the user.
+func relayHeaders(r *http.Request) map[string]string {
+	hdr := map[string]string{}
+	for _, k := range []string{"Authorization", "Content-Type", "Upload-Offset", "Upload-Length", "Range"} {
+		if v := r.Header.Get(k); v != "" {
+			hdr[k] = v
+		}
+	}
+	if !strings.HasPrefix(hdr["Authorization"], "Session ") {
+		delete(hdr, "Authorization")
+	}
+	return hdr
 }
 
 var _ = io.EOF

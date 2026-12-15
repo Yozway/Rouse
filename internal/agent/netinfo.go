@@ -23,6 +23,9 @@ func IsTailscale(ip net.IP) bool { return tsV4.Contains(ip) || tsV6.Contains(ip)
 // IsAllowedLocal reports whether the agent may serve on this local address:
 // loopback, Tailscale or private LAN ranges. Never public addresses.
 func IsAllowedLocal(ip net.IP) bool {
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4 // treat ::ffff:a.b.c.d like a.b.c.d
+	}
 	return ip.IsLoopback() || IsTailscale(ip) || ip.IsPrivate() || ip.IsLinkLocalUnicast()
 }
 

@@ -161,6 +161,7 @@ type Command struct {
 	Shell     string `json:"shell,omitempty"`
 	Script    string `json:"script,omitempty"`
 	Timeout   int    `json:"timeout,omitempty"` // seconds
+	User      string `json:"user,omitempty"`    // who asked (shown in consent prompts)
 }
 
 // Result is the agent's answer to a Command.

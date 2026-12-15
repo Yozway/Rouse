@@ -75,17 +75,33 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]proto.Error{"error": {Code: "agent", Message: msg}})
 }
 
-// LocalOnly rejects requests that arrived on a public interface.
+// LocalOnly rejects requests that arrived on a public interface or came from
+// a public address (e.g. a router port-forward). It fails closed.
 func LocalOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if la, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
-			if ta, ok := la.(*net.TCPAddr); ok && !IsAllowedLocal(ta.IP) {
-				http.Error(w, "Rouse only answers on private networks and Tailscale.", http.StatusForbidden)
-				return
-			}
+		if !requestIsLocal(r) {
+			http.Error(w, "Rouse only answers on private networks and Tailscale.", http.StatusForbidden)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func requestIsLocal(r *http.Request) bool {
+	la, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if !ok {
+		return false
+	}
+	ta, ok := la.(*net.TCPAddr)
+	if !ok || !IsAllowedLocal(ta.IP) {
+		return false
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && IsAllowedLocal(ip)
 }
 
 // Register mounts the agent endpoints under /api/agent/ on mux.

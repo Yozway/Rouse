@@ -133,6 +133,9 @@ func run(ctx context.Context, mode string, f runFlags) error {
 	if err := os.MkdirAll(f.data, 0o700); err != nil {
 		return fmt.Errorf("can't create the data folder %s: %w", f.data, err)
 	}
+	if err := secure.RestrictDir(f.data); err != nil {
+		log.Printf("couldn't lock down the data folder %s: %v", f.data, err)
+	}
 	logToFile(f.data)
 	cfg, err := config.LoadAgent(f.data)
 	if err != nil {

@@ -105,6 +105,7 @@ func LoadOrCreateKey(path string) (*KeyPair, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
+	_ = RestrictDir(filepath.Dir(path)) // 0600 alone means nothing on Windows
 	if err := os.WriteFile(path, []byte(hex.EncodeToString(priv.Seed())), 0o600); err != nil {
 		return nil, err
 	}

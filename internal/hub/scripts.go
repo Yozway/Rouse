@@ -162,7 +162,7 @@ func (h *Hub) executeRun(run *store.ScriptRun, targets []store.Device, shell, bo
 				}
 			}
 			update(d.ID, func(r *store.RunResult) { r.State = "running" })
-			res, err := a.call(proto.Command{Action: "exec", Shell: sh, Script: body, Timeout: timeout}, time.Duration(timeout+15)*time.Second)
+			res, err := a.call(proto.Command{Action: "exec", Shell: sh, Script: body, Timeout: timeout, User: run.UserName}, time.Duration(timeout+45)*time.Second)
 			update(d.ID, func(r *store.RunResult) {
 				if err != nil {
 					r.State, r.Error = "error", err.Error()
@@ -258,6 +258,16 @@ func (h *Hub) apiSaveSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.RUnlock()
 	if id := r.PathValue("id"); id != "" {
+		// Editing: only the person who made it (or an admin) may change it.
+		if !c.isAdmin() {
+			ss, _ := h.st.ListSchedules()
+			for _, s := range ss {
+				if s.ID == id && s.CreatedBy != displayName(c.User) {
+					writeErr(w, errForbidden)
+					return
+				}
+			}
+		}
 		in.ID = id
 	} else {
 		in.ID = secure.RandomID()
@@ -344,7 +354,7 @@ func (h *Hub) runSchedule(s *store.Schedule) {
 				err = errOffline
 				break
 			}
-			res, e := a.call(proto.Command{Action: "power", Op: s.Action}, 15*time.Second)
+			res, e := a.call(proto.Command{Action: "power", Op: s.Action, User: "Schedule: " + s.Name}, 45*time.Second)
 			if e != nil {
 				err = e
 			} else if !res.OK {

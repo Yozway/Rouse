@@ -458,13 +458,35 @@ func (a *Agent) SendChat(text string) {
 	a.send("chat", "", map[string]string{"text": text})
 }
 
+// commandKinds are the actions that change the device; they honour
+// "Remote control" and "Ask first" like sessions do.
+var commandKinds = map[string]string{"power": "power", "exec": "script", "update": "update", "uninstall": "uninstall"}
+
 func (a *Agent) command(c proto.Command) proto.Result {
 	eff := a.Privacy()
-	switch c.Action {
-	case "power":
+	if kind, ok := commandKinds[c.Action]; ok {
+		if c.Action == "power" && c.Op != "lock" {
+			kind = "power-" + c.Op
+		}
 		if eff.Paused {
 			return proto.Result{Error: "Rouse is paused on this device."}
 		}
+		// Locking the screen only protects the device; allow it even when control is off.
+		if !eff.AllowControl && !(c.Action == "power" && c.Op == "lock") {
+			return proto.Result{Error: "Remote control is turned off on this device."}
+		}
+		if c.Action != "power" || c.Op != "lock" {
+			user := c.User
+			if user == "" {
+				user = "Someone on the Hub"
+			}
+			if err := a.consent(&proto.Ticket{UserName: user}, kind); err != nil {
+				return proto.Result{Error: err.Error()}
+			}
+		}
+	}
+	switch c.Action {
+	case "power":
 		if c.Op == "lock" {
 			if err := a.getUI().Lock(); err == nil {
 				return proto.Result{OK: true}
@@ -490,9 +512,6 @@ func (a *Agent) command(c proto.Command) proto.Result {
 		a.getUI().Message(c.Title, c.Text)
 		return proto.Result{OK: true}
 	case "exec":
-		if eff.Paused || !eff.AllowControl {
-			return proto.Result{Error: "Remote control is turned off on this device."}
-		}
 		out, code, err := term.Exec(context.Background(), c.Shell, c.Script, time.Duration(c.Timeout)*time.Second)
 		r := proto.Result{OK: err == nil, Output: out, Code: code}
 		if err != nil {

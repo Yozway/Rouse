@@ -43,9 +43,11 @@ func (h *Hub) apiEnrollNew(w http.ResponseWriter, r *http.Request) {
 	exp := time.Now().Add(15 * time.Minute)
 	h.mu.Lock()
 	active := 0
-	for _, e := range h.enroll {
+	for k, e := range h.enroll {
 		if time.Now().Before(e.Expires) {
 			active++
+		} else {
+			delete(h.enroll, k) // forget expired codes
 		}
 	}
 	if active >= 5 {

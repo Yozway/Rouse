@@ -66,7 +66,7 @@ func realPath(p string) (string, error) {
 	cur := p
 	var rest []string
 	for {
-		r, err := filepath.EvalSymlinks(cur)
+		r, err := resolveLinks(cur)
 		if err == nil {
 			for i := len(rest) - 1; i >= 0; i-- {
 				r = filepath.Join(r, rest[i])
