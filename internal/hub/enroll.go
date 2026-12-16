@@ -1,9 +1,14 @@
 package hub
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -11,10 +16,101 @@ import (
 	"github.com/yozway/rouse/internal/agent"
 	"github.com/yozway/rouse/internal/proto"
 	"github.com/yozway/rouse/internal/secure"
+	"github.com/yozway/rouse/internal/setupfile"
 	"github.com/yozway/rouse/internal/store"
 )
 
 const releaseBase = "https://github.com/Yozway/Rouse/releases/latest/download"
+
+// newEnrollCode makes a one-time add-device code for a group the caller manages
+// (their first such group when groupID is empty), valid for ttl.
+func (h *Hub) newEnrollCode(c *reqCtx, platform, groupID string, ttl time.Duration) (string, time.Time, error) {
+	if groupID == "" {
+		for g, rights := range c.Rights {
+			if rights&store.RManage != 0 {
+				groupID = g
+				break
+			}
+		}
+	}
+	if c.Rights[groupID]&store.RManage == 0 {
+		return "", time.Time{}, errForbidden
+	}
+	code := secure.NewCode()
+	exp := time.Now().Add(ttl)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	active := 0
+	for k, e := range h.enroll {
+		if time.Now().Before(e.Expires) {
+			active++
+		} else {
+			delete(h.enroll, k) // forget expired codes
+		}
+	}
+	if active >= 5 {
+		return "", time.Time{}, errf(429, "too_many_codes", "There are already 5 open codes.", "Use one of them, or wait for them to expire.")
+	}
+	h.enroll[secure.HashToken(secure.NormalizeCode(code))] = &oneTime{Code: code, Expires: exp, Platform: platform, GroupID: groupID, By: c.User.Username}
+	return code, exp, nil
+}
+
+// joinURL is the Hub address devices should join (its Tailscale name when known).
+func (h *Hub) joinURL() string {
+	if us := h.HubURLs(); len(us) > 0 {
+		return us[0]
+	}
+	return h.DashboardURL()
+}
+
+// setupFileTTL is how long a downloaded setup file works. Long enough to send it
+// to someone and for them to get round to it; still single-use.
+const setupFileTTL = 24 * time.Hour
+
+// POST /api/enroll/setup-file → Rouse-Setup.exe: this Hub's own Windows program
+// with the Hub address and a 24-hour one-time code appended, so the person at the
+// other PC only double-clicks it. Only offered when the Hub itself runs on
+// Windows x64 (other Hubs show the PowerShell command instead).
+func (h *Hub) apiSetupFile(w http.ResponseWriter, r *http.Request) {
+	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
+		writeErr(w, errf(404, "no_setup_file", "Setup files can only be made by a Windows Hub.", "Use the PowerShell command instead."))
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	// Our own program part only, in case this Hub was itself installed from a setup file.
+	_, progSize, err := setupfile.Read(exe)
+	if err != nil && !errors.Is(err, setupfile.ErrNone) {
+		writeErr(w, err)
+		return
+	}
+	f, err := os.Open(exe)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer f.Close()
+	c := ctxOf(r)
+	code, _, err := h.newEnrollCode(c, "windows", r.URL.Query().Get("groupId"), setupFileTTL)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	hn, _ := os.Hostname()
+	var buf bytes.Buffer
+	if err := setupfile.Write(&buf, io.LimitReader(f, progSize), setupfile.Details{Hub: h.joinURL(), Code: code, HubName: hn}); err != nil {
+		writeErr(w, err)
+		return
+	}
+	h.audit(r, "", "enroll.code", "Windows setup file (24 h)")
+	w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
+	w.Header().Set("Content-Disposition", `attachment; filename="Rouse-Setup.exe"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(buf.Bytes())
+}
 
 // POST /api/enroll/new {platform, groupId} → code + commands
 func (h *Hub) apiEnrollNew(w http.ResponseWriter, r *http.Request) {
@@ -27,40 +123,12 @@ func (h *Hub) apiEnrollNew(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if in.GroupID == "" {
-		for g, rights := range c.Rights {
-			if rights&store.RManage != 0 {
-				in.GroupID = g
-				break
-			}
-		}
-	}
-	if c.Rights[in.GroupID]&store.RManage == 0 {
-		writeErr(w, errForbidden)
+	code, exp, err := h.newEnrollCode(c, in.Platform, in.GroupID, 15*time.Minute)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
-	code := secure.NewCode()
-	exp := time.Now().Add(15 * time.Minute)
-	h.mu.Lock()
-	active := 0
-	for k, e := range h.enroll {
-		if time.Now().Before(e.Expires) {
-			active++
-		} else {
-			delete(h.enroll, k) // forget expired codes
-		}
-	}
-	if active >= 5 {
-		h.mu.Unlock()
-		writeErr(w, errf(429, "too_many_codes", "There are already 5 open codes.", "Use one of them, or wait 15 minutes for them to expire."))
-		return
-	}
-	h.enroll[secure.HashToken(secure.NormalizeCode(code))] = &oneTime{Code: code, Expires: exp, Platform: in.Platform, GroupID: in.GroupID, By: c.User.Username}
-	h.mu.Unlock()
-	hub := h.DashboardURL()
-	if us := h.HubURLs(); len(us) > 0 {
-		hub = us[0]
-	}
+	hub := h.joinURL()
 	deep := "rouse://enroll?hub=" + url.QueryEscape(hub) + "&code=" + url.QueryEscape(code)
 	cmds := map[string]string{
 		"linux":   fmt.Sprintf("curl -fsSL %s/install.sh | sudo sh -s -- --hub %s --code %s", releaseBase, hub, code),
@@ -70,7 +138,7 @@ func (h *Hub) apiEnrollNew(w http.ResponseWriter, r *http.Request) {
 		"manual":  fmt.Sprintf("rouse enroll %s %s", hub, code),
 	}
 	h.audit(r, "", "enroll.code", "Add-device code for "+in.Platform)
-	writeJSON(w, 200, map[string]any{"code": code, "expiresAt": exp.UnixMilli(), "hub": hub, "hubUrls": h.HubURLs(), "commands": cmds, "deepLink": deep})
+	writeJSON(w, 200, map[string]any{"code": code, "expiresAt": exp.UnixMilli(), "hub": hub, "hubUrls": h.HubURLs(), "commands": cmds, "deepLink": deep, "setupFile": runtime.GOOS == "windows" && runtime.GOARCH == "amd64"})
 }
 
 // GET /api/qr?data=... → PNG (only for signed-in users; data is not stored)

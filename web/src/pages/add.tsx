@@ -1,7 +1,7 @@
 // Add device wizard (03 §6.11).
 import { useEffect, useState } from 'preact/hooks';
 import { ArrowLeft, Laptop, Monitor, Terminal as TermIcon, Cpu, Smartphone, Power, Check, Download } from 'lucide-preact';
-import { post, patch } from '../api/client';
+import { post, patch, base, token, parse } from '../api/client';
 import { on, devices } from '../api/live';
 import type { Device, EnrollNew } from '../api/types';
 import { Button, CodeBlock, QRCard, Stepper, TextField, Switch, Setting, Banner, Seg, Spinner } from '../ui/kit';
@@ -64,10 +64,13 @@ function InstallStep({ plat, enr, next }: { plat: Plat; enr: EnrollNew; next: ()
     darwin: ['Open Terminal (press ⌘ Space and type Terminal).', 'Paste this command.', 'Press Enter and type your Mac password when asked.'],
     linux: ['Open a terminal on the device (or SSH into it).', 'Paste this command.', 'Press Enter and type your password when asked.'],
   };
+  const easy = os === 'windows' && enr.setupFile;
   return (
     <div class="stack">
       <h2 class="t2">Install Rouse</h2>
       <Seg label="Operating system" value={os} onChange={setOs} options={[['windows', 'Windows'], ['linux', 'Linux'], ['darwin', 'Mac']]} />
+      {easy && <SetupFileCard />}
+      {easy && <p class="caption">Or, if you're at that PC and prefer a command:</p>}
       <ol class="col gap2" style={{ paddingLeft: 20, margin: 0 }}>{instr[os].map((s) => <li>{s}</li>)}</ol>
       <CodeBlock text={enr.commands[os]} />
       <details class="card" style={{ padding: '4px 16px' }}>
@@ -82,6 +85,38 @@ function InstallStep({ plat, enr, next }: { plat: Plat; enr: EnrollNew; next: ()
       </details>
       <Banner title="Builds aren't signed yet">Windows SmartScreen or macOS Gatekeeper may warn you. On Windows click "More info → Run anyway"; on Mac, right-click the app and choose Open.</Banner>
       <div class="row end"><Button variant="primary" size="l" onClick={next}>I ran it</Button></div>
+    </div>
+  );
+}
+
+// Double-click installer: the Hub's own Windows program with this Hub and a 24-hour
+// one-time code built in. Made for sending to someone who shouldn't need PowerShell.
+function SetupFileCard() {
+  const [busy, run] = useBusy();
+  const [done, setDone] = useState(false);
+  const download = () => run(async () => {
+    try {
+      const res = await fetch(base + '/api/enroll/setup-file', { method: 'POST', headers: { Authorization: 'Bearer ' + token.value } });
+      if (!res.ok) { await parse(res); return; }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url; a.download = 'Rouse-Setup.exe';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setDone(true);
+      toast('Setup file downloaded');
+    } catch (e) { errorToast(e); }
+  });
+  return (
+    <div class="card stack">
+      <h3 class="t3">Easiest: a setup file</h3>
+      <ol class="col gap2" style={{ paddingLeft: 20, margin: 0 }}>
+        <li>Download <b>Rouse-Setup.exe</b> and copy or send it to the PC you're adding.</li>
+        <li>On that PC: make sure Tailscale is on, then double-click the file.</li>
+        <li>Click <b>Yes</b> when Windows asks. It installs and connects by itself.</li>
+      </ol>
+      <div class="row"><Button variant="primary" onClick={download} disabled={busy}><Download size={18} />{done ? 'Download another' : 'Download setup file'}</Button></div>
+      <p class="caption">Each file works once, for 24 hours. If Windows says "Windows protected your PC", click <b>More info → Run anyway</b> (Rouse isn't code-signed).</p>
     </div>
   );
 }

@@ -44,7 +44,7 @@ export interface Message { id: number; deviceId: string; ts: number; fromDevice:
 export interface Settings { name: string; publicUrl: string; retentionDays: number; pinFor: string[] | null; quietHours: { enabled: boolean; start: string; end: string }; sessionDays: number; updateCheck: boolean; }
 export interface Info { name: string; version: string; https: boolean; needsSetup: boolean; dev: boolean; }
 export interface AuthResp { token: string; user: User; session: Session; }
-export interface EnrollNew { code: string; expiresAt: number; hub: string; hubUrls: string[]; commands: Record<string, string>; deepLink: string; }
+export interface EnrollNew { code: string; expiresAt: number; hub: string; hubUrls: string[]; commands: Record<string, string>; deepLink: string; setupFile?: boolean; }
 export interface SessionTicket { ticket: string; direct: string[]; tunnel: string; self: boolean; }
 
 // Rights bitmask (internal/store/groups.go).

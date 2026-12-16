@@ -70,6 +70,7 @@ func (h *Hub) Handler(agentMux func(*http.ServeMux)) http.Handler {
 	mux.HandleFunc("POST /api/devices/{id}/messages", auth(h.apiSendMessage))
 
 	mux.HandleFunc("POST /api/enroll/new", auth(h.apiEnrollNew))
+	mux.HandleFunc("POST /api/enroll/setup-file", auth(h.apiSetupFile))
 	mux.HandleFunc("GET /api/qr", auth(h.apiQR))
 
 	mux.HandleFunc("GET /api/alerts/rules", auth(h.apiRules))

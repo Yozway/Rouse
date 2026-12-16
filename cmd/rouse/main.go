@@ -38,6 +38,7 @@ Usage:
   rouse agent               Run as an Agent in the foreground
   rouse run                 Run in the mode chosen at setup (used by the service)
   rouse enroll <hub> <code> Join a Hub with a one-time code from "Add device"
+  rouse setup               (Windows) install from a Rouse-Setup.exe; double-click the file instead
   rouse service <install|uninstall|start|stop|restart|status> [--hub]
   rouse setup-code          Show the Hub's first-run code (and QR) to create the owner account
   rouse reset-password <user>  Set a new temporary password (run on the Hub)
@@ -55,6 +56,9 @@ func main() {
 	if len(os.Args) < 2 {
 		if isService() {
 			runService()
+			return
+		}
+		if maybeSetup() {
 			return
 		}
 		fmt.Print(usage)
@@ -76,6 +80,8 @@ func main() {
 			return
 		}
 		err = runForeground("", args)
+	case "setup":
+		err = cmdSetup()
 	case "enroll":
 		err = cmdEnroll(args)
 	case "service":
