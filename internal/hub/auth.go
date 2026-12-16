@@ -19,7 +19,7 @@ type ctxKey struct{}
 type reqCtx struct {
 	User    *store.User
 	Session *store.Session
-	Rights  map[string]int // group id → rights
+	Rights  map[string]int // group id â†’ rights
 	IP      string
 }
 
@@ -110,7 +110,7 @@ func queryTokenAllowed(r *http.Request) bool {
 	return strings.HasPrefix(p, "/api/tunnel/") || (r.Method == http.MethodGet && p == "/api/qr")
 }
 
-var usernameRe =regexp.MustCompile(`^[A-Za-z0-9._-]{2,32}$`)
+var usernameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{2,32}$`)
 
 func validPassword(p string) *apiErr {
 	if len(p) < 8 {
@@ -186,7 +186,7 @@ type authResp struct {
 	Session *store.Session `json:"session"`
 }
 
-// POST /api/setup {code, username, password, browserName} — first owner.
+// POST /api/setup {code, username, password, browserName} â€” first owner.
 func (h *Hub) apiSetup(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	if !h.codeLimit.Allow(ip) {
@@ -212,7 +212,7 @@ func (h *Hub) apiSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !usernameRe.MatchString(in.Username) {
-		writeErr(w, errf(400, "bad_username", "Usernames use 2–32 letters, numbers, dots, dashes or underscores.", ""))
+		writeErr(w, errf(400, "bad_username", "Usernames use 2â€“32 letters, numbers, dots, dashes or underscores.", ""))
 		return
 	}
 	if e := validPassword(in.Password); e != nil {
@@ -290,7 +290,7 @@ func (h *Hub) apiLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, authResp{Token: tok, User: u, Session: se})
 }
 
-// POST /api/local-login — the Hub's own app (Android WebView) signs in as
+// POST /api/local-login â€” the Hub's own app (Android WebView) signs in as
 // the owner using a secret only that app can read.
 func (h *Hub) apiLocalLogin(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
@@ -335,7 +335,7 @@ func (h *Hub) revokeSession(sid string) {
 	h.closeLives(func(l *liveConn) bool { return l.sessionID == sid })
 }
 
-// GET /api/invite/{code} 🔓 → who is being invited
+// GET /api/invite/{code} ðŸ”“ â†’ who is being invited
 func (h *Hub) apiInviteInfo(w http.ResponseWriter, r *http.Request) {
 	if !h.codeLimit.Allow(clientIP(r)) {
 		writeErr(w, errTooMany)
@@ -364,7 +364,7 @@ func (h *Hub) lookupInvite(code string) *oneTime {
 	return inv
 }
 
-// POST /api/invite/accept 🔓 {code, password, browserName}
+// POST /api/invite/accept ðŸ”“ {code, password, browserName}
 func (h *Hub) apiInviteAccept(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	if !h.codeLimit.Allow(ip) {

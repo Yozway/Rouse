@@ -50,7 +50,7 @@ type consentUI struct {
 }
 
 func (u *consentUI) Consent(user, kind string) bool { u.asked = append(u.asked, kind); return u.allow }
-func (u *consentUI) Lock() error                     { return nil }
+func (u *consentUI) Lock() error                    { return nil }
 func (u *consentUI) Desktop(desktop.Conn, desktop.Options) error {
 	return nil
 }
