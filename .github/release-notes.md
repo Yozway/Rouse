@@ -3,7 +3,7 @@
 | Your device | What to do |
 |---|---|
 | 📱 **Android phone** (Hub, or a phone you want to control) | Download **[rouse-android.apk](https://github.com/Yozway/Rouse/releases/latest/download/rouse-android.apk)** on the phone and install it |
-| 🪟 **Windows PC / laptop** (almost all PCs) | Don't download anything by hand: in the dashboard tap **Add device → Windows** and paste the command into PowerShell (admin). It picks the right file. Manual: [rouse-windows-amd64.exe](https://github.com/Yozway/Rouse/releases/latest/download/rouse-windows-amd64.exe) |
+| 🪟 **Windows PC / laptop** (almost all PCs) | Don't download anything by hand: in the dashboard tap **Add device → Windows → Download setup file** and double-click it on that PC (Windows Hubs), or paste the command into PowerShell (admin). It picks the right file. Manual: [rouse-windows-amd64.exe](https://github.com/Yozway/Rouse/releases/latest/download/rouse-windows-amd64.exe) |
 | 🪟 Windows on ARM (Surface Pro X, Snapdragon laptops) | Same command. Manual: [rouse-windows-arm64.exe](https://github.com/Yozway/Rouse/releases/latest/download/rouse-windows-arm64.exe) |
 | 🐧 **Linux PC** | **Add device → Linux** and paste the command in a terminal. Manual: [rouse-linux-amd64](https://github.com/Yozway/Rouse/releases/latest/download/rouse-linux-amd64) |
 | 🍓 Raspberry Pi 4/5 (64-bit OS) | Same command. Manual: [rouse-linux-arm64](https://github.com/Yozway/Rouse/releases/latest/download/rouse-linux-arm64) |
