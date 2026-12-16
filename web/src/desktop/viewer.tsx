@@ -1,11 +1,11 @@
 // Remote desktop viewer (03 §6.6). Full-screen stage, floating toolbar, phone trackpad/touch modes.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { X, Monitor, Gauge, Keyboard, Maximize, Minimize, Clipboard, ChartLine, Command, MousePointer2, Hand, ArrowLeft, Circle, Square, RotateCcw, Lock, Check } from 'lucide-preact';
+import { X, Monitor, Gauge, Keyboard, Maximize, Minimize, Clipboard, ChartLine, Command, MousePointer2, Hand, ArrowLeft, Circle, Square, RotateCcw, Lock, Check, Mic, Send } from 'lucide-preact';
 import type { Device, Monitor as Mon } from '../api/types';
 import { R, has } from '../api/types';
 import { openWS } from '../lib/session';
 import { JpegDecoder, H264Decoder, h264Supported } from './decoder';
-import { Button, Spinner, Menu } from '../ui/kit';
+import { Button, Spinner, Menu, Sheet } from '../ui/kit';
 import { go } from '../lib/router';
 import { toast } from '../lib/toast';
 import { duration } from '../lib/format';
@@ -44,6 +44,7 @@ export function Viewer({ d }: { d: Device }) {
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const [kbLocked, setKbLocked] = useState(false);
+  const [dictate, setDictate] = useState(false);
   const android = d.platform === 'android';
   const touch = isTouch();
   const ackT = useRef(new Map<number, number>());
@@ -259,6 +260,18 @@ export function Viewer({ d }: { d: Device }) {
   };
   const key = (code: string) => { send({ t: 'kd', code }); send({ t: 'ku', code }); };
   const combo = (...codes: string[]) => { codes.forEach((c) => send({ t: 'kd', code: c })); [...codes].reverse().forEach((c) => send({ t: 'ku', code: c })); };
+  // Types a whole block of text on the remote. Line breaks become Shift+Enter, so chat boxes
+  // don't send half a message; `enter` presses Enter once at the end. Returns false if offline.
+  const typeText = (text: string, enter: boolean) => {
+    if (ws.current?.readyState !== WebSocket.OPEN) return false;
+    text.replace(/\r\n?/g, '\n').split('\n').forEach((line, i) => {
+      if (i > 0) combo('ShiftLeft', 'Enter');
+      const cs = Array.from(line); // by code point, so emoji aren't split
+      for (let j = 0; j < cs.length; j += 500) send({ t: 'text', s: cs.slice(j, j + 500).join('') });
+    });
+    if (enter) key('Enter');
+    return true;
+  };
 
   const [w, h] = size;
   const steps = [
@@ -292,6 +305,7 @@ export function Viewer({ d }: { d: Device }) {
             {mons.length > 1 && <Menu label="Choose screen" icon={<Monitor size={20} />}>{mons.map((m, i) => <button role="menuitem" onClick={() => { setMon(i); send({ t: 'mon', mon: i }); }}>{i === mon && <Check size={16} />}{m.name || `Screen ${i + 1}`} · {m.w}×{m.h}</button>)}</Menu>}
             <Menu label="Quality" icon={<Gauge size={20} />}>{qualities.map(([k, l]) => <button role="menuitem" onClick={() => { setQuality(k); localStorage.setItem('rouse.quality', k); send({ t: 'quality', quality: k }); }}>{quality === k && <Check size={16} />}{l}</button>)}</Menu>
             {!readOnly && !android && d.platform === 'windows' && <Button variant="icon" aria-label="Send Ctrl+Alt+Del" title="Ctrl+Alt+Del" onClick={() => send({ t: 'cad' })}><Command size={20} /></Button>}
+            {!readOnly && <Button variant="icon" aria-label="Dictate" title="Dictate or type text to send" onClick={() => setDictate(true)}><Mic size={20} /></Button>}
             {!readOnly && <Button variant="icon" aria-label="Send my clipboard" title={remoteClip ? 'Clipboard synced' : 'Send clipboard'} onClick={sendClip}><Clipboard size={20} /></Button>}
             {!readOnly && <Button variant="icon" aria-label={kbLocked ? 'System keys captured' : 'Capture system keys'} title="Keyboard lock" aria-pressed={kbLocked} onClick={lockKeys}><Lock size={20} /></Button>}
             <Button variant="icon" aria-label="Show stats" aria-pressed={showStats} onClick={() => setShowStats(!showStats)}><ChartLine size={20} /></Button>
@@ -306,6 +320,7 @@ export function Viewer({ d }: { d: Device }) {
       {phase === 'live' && touch && (
         <div class="mbar" role="toolbar" aria-label="Remote control">
           {!readOnly && <Button variant="icon" aria-label="Keyboard" onClick={() => hidden.current?.focus()}><Keyboard size={20} /></Button>}
+          {!readOnly && <Button variant="icon" aria-label="Dictate" onClick={() => setDictate(true)}><Mic size={20} /></Button>}
           {android ? <>
             <Button variant="icon" aria-label="Back" onClick={() => send({ t: 'global', a: 'back' })}><ArrowLeft size={20} /></Button>
             <Button variant="icon" aria-label="Home" onClick={() => send({ t: 'global', a: 'home' })}><Circle size={20} /></Button>
@@ -340,7 +355,39 @@ export function Viewer({ d }: { d: Device }) {
           Turn your phone sideways for a bigger view.<Button size="s" variant="ghost" onClick={() => localStorage.setItem('rouse.rotateHint', '1')}>OK</Button>
         </div>
       )}
+      {dictate && phase === 'live' && !readOnly && <DictateSheet name={d.name} onSend={typeText} onClose={() => { setDictate(false); screen.current?.focus(); }} />}
     </div>
+  );
+}
+
+// Dictate: speak (or type) into a big box with the phone keyboard's mic, check the words,
+// then send them all at once. The draft is kept until it is sent, so nothing is lost if the
+// page reloads or the connection drops.
+const DRAFT = 'rouse.dictateDraft';
+function DictateSheet({ name, onSend, onClose }: { name: string; onSend: (text: string, enter: boolean) => boolean; onClose: () => void }) {
+  const [text, setText] = useState(() => localStorage.getItem(DRAFT) ?? '');
+  const [enter, setEnter] = useState(localStorage.getItem('rouse.dictateEnter') === '1');
+  const edit = (v: string) => { setText(v); localStorage.setItem(DRAFT, v); };
+  const go = () => {
+    if (!text.trim()) return;
+    if (!onSend(text, enter)) { toast('Not connected. Your text is kept; try again after reconnecting.', 'error'); return; }
+    toast(`Sent to ${name}`); localStorage.removeItem(DRAFT); onClose();
+  };
+  return (
+    <Sheet title="Dictate" onClose={onClose}
+      desc={<>Tap the 🎤 on your keyboard and speak. Check the words, then tap Send: they are typed where the cursor is on {name}.</>}
+      footer={<>
+        <Button variant="primary" onClick={go} disabled={!text.trim()}><Send size={18} />Send</Button>
+        <Button onClick={() => edit('')} disabled={!text}>Clear</Button>
+      </>}>
+      <textarea class="input dictate" aria-label={`Text to type on ${name}`} value={text} onInput={(e) => edit((e.target as HTMLTextAreaElement).value)}
+        placeholder="Speak or type here…" autoCapitalize="sentences" spellcheck
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } }} />
+      <label class="row mt2 dictate-opt">
+        <input type="checkbox" checked={enter} onChange={(e) => { const v = (e.target as HTMLInputElement).checked; setEnter(v); localStorage.setItem('rouse.dictateEnter', v ? '1' : '0'); }} />
+        Press Enter after sending
+      </label>
+    </Sheet>
   );
 }
 
