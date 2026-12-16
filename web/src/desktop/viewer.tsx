@@ -40,6 +40,9 @@ export function Viewer({ d }: { d: Device }) {
   const [n, setN] = useState(0);
   const [cursor, setCursor] = useState({ x: 0.5, y: 0.5 });
   const [zoom, setZoom] = useState({ s: 1, x: 0, y: 0 });
+  // Read by the input handlers, so a zoom change doesn't re-attach them mid-gesture (that dropped the touch).
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
   const [kbLocked, setKbLocked] = useState(false);
   const android = d.platform === 'android';
   const touch = isTouch();
@@ -171,7 +174,9 @@ export function Viewer({ d }: { d: Device }) {
     } else {
       // Touch: trackpad (relative) or touch (absolute) mode; Android targets get gestures.
       let pts = new Map<number, { x: number; y: number; sx: number; sy: number }>();
-      let t0 = 0, moved = false, twoMoved = false, lastScrollY = 0, longT = 0, dragging = false, pinch0 = 0, zoom0 = zoom;
+      // A two-finger gesture locks to scroll or pinch on its first clear movement, so scrolling
+      // fingers that drift apart don't turn into a zoom (which used to swallow the scroll).
+      let t0 = 0, moved = false, twoMoved = false, lastScrollY = 0, longT = 0, dragging = false, pinch0 = 0, zoom0 = zoomRef.current, mid0 = 0, two: 'none' | 'scroll' | 'pinch' = 'none';
       on('pointerdown', (e) => {
         e.preventDefault(); el.setPointerCapture(e.pointerId);
         pts.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
@@ -180,7 +185,7 @@ export function Viewer({ d }: { d: Device }) {
           if (mode === 'trackpad' && !android) longT = window.setTimeout(() => { if (!moved) { dragging = true; send({ t: 'md', b: 0 }); navigator.vibrate?.(10); } }, 450);
           if (mode === 'touch' && !android) { const p = norm(e); setCursor(p); send({ t: 'mm', ...p }); }
         }
-        if (pts.size === 2) { clearTimeout(longT); const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zoom0 = zoom; lastScrollY = (a.y + b.y) / 2; }
+        if (pts.size === 2) { clearTimeout(longT); const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zoom0 = zoomRef.current; lastScrollY = mid0 = (a.y + b.y) / 2; two = 'none'; }
       });
       on('pointermove', (e) => {
         const p = pts.get(e.pointerId);
@@ -192,9 +197,16 @@ export function Viewer({ d }: { d: Device }) {
           const [a, b] = [...pts.values()];
           const dist = Math.hypot(a.x - b.x, a.y - b.y);
           const my = (a.y + b.y) / 2;
-          if (Math.abs(dist - pinch0) > 30) { setZoom({ ...zoom0, s: Math.max(1, Math.min(4, zoom0.s * (dist / pinch0))) }); twoMoved = true; return; }
-          const step = my - lastScrollY;
-          if (Math.abs(step) > 24 && !android) { send({ t: 'wh', dx: 0, dy: step > 0 ? -1 : 1 }); lastScrollY = my; twoMoved = true; }
+          if (two === 'none') {
+            const pinchD = Math.abs(dist - pinch0), panD = Math.abs(my - mid0);
+            if (pinchD > 40 && pinchD > panD * 1.5) two = 'pinch';
+            else if (panD > 10) two = 'scroll';
+          }
+          if (two === 'pinch') { setZoom({ ...zoom0, s: Math.max(1, Math.min(4, zoom0.s * (dist / pinch0))) }); twoMoved = true; return; }
+          if (two === 'scroll' && !android) {
+            const notches = Math.trunc((my - lastScrollY) / 16);
+            if (notches) { send({ t: 'wh', dx: 0, dy: -notches }); lastScrollY += notches * 16; twoMoved = true; }
+          }
           return;
         }
         if (mode === 'trackpad' && !android) {
@@ -226,7 +238,7 @@ export function Viewer({ d }: { d: Device }) {
       else send({ t: 'swipe', x: a.x, y: a.y, x2: b.x, y2: b.y, ms: Math.min(2000, Math.max(100, ms)) });
     }
     return () => { cleanup.forEach((f) => f()); cancelAnimationFrame(raf); };
-  }, [phase, mode, readOnly, touch, zoom.s]);
+  }, [phase, mode, readOnly, touch]);
 
   const end = () => { ws.current?.close(); setPhase('ended'); };
   const leave = () => { ws.current?.close(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); go(`/d/${d.id}`); };
@@ -288,6 +300,7 @@ export function Viewer({ d }: { d: Device }) {
             <Button variant="danger" size="s" onClick={end}><X size={16} />End</Button>
           </div>
         )}
+        {phase === 'live' && touch && !android && !readOnly && <ScrollStrip onScroll={(dy) => send({ t: 'wh', dx: 0, dy })} />}
         {phase === 'live' && touch && zoom.s > 1 && <Button size="s" style={{ position: 'absolute', top: 12, right: 12, zIndex: 5 }} onClick={() => setZoom({ s: 1, x: 0, y: 0 })}>Reset zoom</Button>}
       </div>
       {phase === 'live' && touch && (
@@ -327,6 +340,32 @@ export function Viewer({ d }: { d: Device }) {
           Turn your phone sideways for a bigger view.<Button size="s" variant="ghost" onClick={() => localStorage.setItem('rouse.rotateHint', '1')}>OK</Button>
         </div>
       )}
+    </div>
+  );
+}
+
+// One-finger scroll strip on the right edge for phones: slide up or down to scroll the remote
+// screen, like a phone's own scrolling (finger up = content moves up).
+function ScrollStrip({ onScroll }: { onScroll: (dy: number) => void }) {
+  const last = useRef<number | null>(null);
+  const [active, setActive] = useState(false);
+  const STEP = 14;
+  return (
+    <div
+      class={`scroll-strip ${active ? 'on' : ''}`}
+      role="scrollbar"
+      aria-label="Scroll"
+      aria-orientation="vertical"
+      onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); last.current = e.clientY; setActive(true); }}
+      onPointerMove={(e) => {
+        if (last.current === null) return;
+        const notches = Math.trunc((e.clientY - last.current) / STEP);
+        if (notches) { onScroll(-notches); last.current += notches * STEP; navigator.vibrate?.(4); }
+      }}
+      onPointerUp={() => { last.current = null; setActive(false); }}
+      onPointerCancel={() => { last.current = null; setActive(false); }}
+    >
+      <span class="grip" />
     </div>
   );
 }

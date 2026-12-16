@@ -396,6 +396,11 @@ textarea.input { padding: var(--s3); min-height: 120px; resize: vertical; line-h
 .stage { position: fixed; inset: 0; z-index: 90; background: #000; color: #EEF0F4; display: flex; flex-direction: column; touch-action: none; user-select: none; -webkit-user-select: none; }
 .stage .screen { position: relative; flex: 1; overflow: hidden; display: grid; place-items: center; outline: none; }
 .stage canvas { max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: auto; transform-origin: 0 0; }
+/* Slim scroll strip: a 28px-wide touch area with only a thin handle drawn, so it barely covers the screen. */
+.stage .scroll-strip { position: absolute; right: 0; top: 50%; transform: translateY(-50%); height: min(45%, 260px); width: 28px; z-index: 4; display: flex; justify-content: center; align-items: center; touch-action: none; }
+.stage .scroll-strip .grip { width: 5px; height: 100%; border-radius: 3px; background: rgba(238, 240, 244, 0.4); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
+.stage .scroll-strip.on .grip { width: 7px; background: #F97316; }
+
 .stage .connect { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); text-align: center; padding: var(--s6); background: #0B0D12; }
 .stage .steps { display: flex; flex-direction: column; gap: var(--s2); font-size: 14px; color: #A3AAB8; }
 .stage .steps .ok { color: #34D399; }
