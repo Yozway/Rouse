@@ -7,6 +7,8 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"strings"
+	"time"
 
 	"github.com/kardianos/service"
 	"github.com/yozway/rouse/internal/config"
@@ -88,6 +90,21 @@ func serviceControl(action string) error {
 	return service.Control(s, action)
 }
 
+// installWhenGone installs the service, waiting out a previous copy that is still being removed.
+// On Windows, uninstall only marks a service for deletion; it lingers until its process exits,
+// and installing over it fails with "already exists". The old copy then disappears, leaving no
+// service at all, which is how a reinstall used to end with Rouse not running.
+func installWhenGone() error {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		err := serviceControl("install")
+		if err == nil || !strings.Contains(err.Error(), "already exists") || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(time.Second)
+	}
+}
+
 func serviceStatus() (string, error) {
 	s, err := newService()
 	if err != nil {
@@ -142,7 +159,7 @@ func cmdService(args []string) error {
 		}
 		_ = serviceControl("stop")
 		_ = serviceControl("uninstall")
-		if err := serviceControl("install"); err != nil {
+		if err := installWhenGone(); err != nil {
 			return err
 		}
 		if err := installHelperAutostart(); err != nil {
