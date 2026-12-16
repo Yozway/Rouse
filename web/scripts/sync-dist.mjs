@@ -2,8 +2,9 @@
 // replaced so stale hashed assets don't pile up. `--clean` only empties it.
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('../../', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const src = join(root, 'web', 'dist');
 const dst = join(root, 'internal', 'webui', 'dist');
 
