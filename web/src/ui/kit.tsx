@@ -155,6 +155,14 @@ export function Sheet({ title, desc, onClose, children, footer, wide }: { title:
   );
 }
 
+// Menus that open upwards sit in scrolling bars (the phone remote-control bar),
+// which would clip them, so they are placed on the page instead.
+function upPos(el: HTMLElement | null) {
+  if (!el) return undefined;
+  const r = el.getBoundingClientRect();
+  return { position: 'fixed', top: 'auto', bottom: Math.max(4, innerHeight - r.top + 4), right: Math.max(4, innerWidth - r.right), maxHeight: Math.max(120, r.top - 8), overflowY: 'auto' } as const;
+}
+
 export function Menu({ label = 'More actions', children, up, icon }: { label?: string; children: ComponentChildren; up?: boolean; icon?: ComponentChildren }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -170,7 +178,7 @@ export function Menu({ label = 'More actions', children, up, icon }: { label?: s
   return (
     <div class="menu-wrap" ref={ref} onClick={(e) => e.stopPropagation()}>
       <Button variant="icon" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{icon ?? <Ellipsis size={20} />}</Button>
-      {open && <div class={`menu ${up ? 'up' : ''}`} role="menu" onClick={() => setOpen(false)}>{children}</div>}
+      {open && <div class={`menu ${up ? 'up' : ''}`} role="menu" onClick={() => setOpen(false)} style={up ? upPos(ref.current) : undefined}>{children}</div>}
     </div>
   );
 }

@@ -296,6 +296,9 @@ func (hc *HelperClient) Reply() {
 // Run connects to the service and serves requests forever.
 func (hc *HelperClient) Run() {
 	desktop.RequestPermissions()
+	// Find the H.264 encoder now, not when the first session starts (that
+	// test runs ffmpeg a few times and made the first seconds stutter).
+	go desktop.H264Available()
 	if CADHook == nil {
 		desktop.CADHook = func() { hc.send(ctl{T: "cad"}) }
 	}

@@ -22,6 +22,7 @@ export function Viewer({ d }: { d: Device }) {
   const [phase, setPhase] = useState<Phase>('ticket');
   const [err, setErr] = useState('');
   const [size, setSize] = useState<[number, number]>([0, 0]);
+  const [box, setBox] = useState<[number, number]>([0, 0]); // space available for the picture
   const sizeRef = useRef<[number, number]>([0, 0]);
   const [mons, setMons] = useState<Mon[]>([]);
   const [mon, setMon] = useState(0);
@@ -103,12 +104,23 @@ export function Viewer({ d }: { d: Device }) {
     return () => { closed = true; clearInterval(statT); clearTimeout(consentT); ws.current?.close(); ws.current = null; dec?.close(); };
   }, [d.id, n]);
 
-  const maxW = () => Math.round(Math.max(screen.current?.clientWidth ?? innerWidth, 1280) * Math.min(2, devicePixelRatio || 1));
+  // Ask for no more pixels than this screen can show (less work for the PC); never above 2560.
+  const maxW = () => Math.min(2560, Math.round(Math.max(screen.current?.clientWidth ?? innerWidth, 1280) * Math.min(2, devicePixelRatio || 1)));
   const resize = (w: number, h: number) => {
     sizeRef.current = [w, h]; setSize([w, h]);
     const c = canvas.current!;
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   };
+
+  // Fit the whole picture in the available space (CSS max-height doesn't work
+  // inside the flex stage, which cut off the bottom in landscape).
+  useEffect(() => {
+    const el = screen.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBox([el.clientWidth, el.clientHeight]));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Toolbar auto-hide after 2 s idle; revealed near the top edge.
   useEffect(() => {
@@ -274,6 +286,8 @@ export function Viewer({ d }: { d: Device }) {
   };
 
   const [w, h] = size;
+  const fit = w && h && box[0] && box[1] ? Math.min(box[0] / w, box[1] / h) : 0;
+  const pickScreen = (i: number) => { setMon(i); send({ t: 'mon', mon: i }); };
   const steps = [
     { l: 'Checking permission', done: phase !== 'ticket' },
     { l: direct ? 'Connecting directly' : 'Connecting via your Hub', done: phase === 'video' || phase === 'live' },
@@ -282,7 +296,7 @@ export function Viewer({ d }: { d: Device }) {
   return (
     <div class="stage" role="application" aria-label={`Remote control of ${d.name}`}>
       <div class="screen" ref={screen} tabIndex={0} style={{ cursor: touch ? 'default' : readOnly ? 'default' : 'none' }}>
-        <canvas ref={canvas} style={{ visibility: phase === 'live' ? 'visible' : 'hidden', cursor: touch || readOnly ? 'default' : 'crosshair', transform: zoom.s > 1 ? `scale(${zoom.s})` : undefined, transformOrigin: `${cursor.x * 100}% ${cursor.y * 100}%` }} />
+        <canvas ref={canvas} style={{ width: fit ? Math.floor(w * fit) : undefined, height: fit ? Math.floor(h * fit) : undefined, visibility: phase === 'live' ? 'visible' : 'hidden', cursor: touch || readOnly ? 'default' : 'crosshair', transform: zoom.s > 1 ? `scale(${zoom.s})` : undefined, transformOrigin: `${cursor.x * 100}% ${cursor.y * 100}%` }} />
         {touch && mode === 'trackpad' && !android && phase === 'live' && <CursorDot c={cursor} canvas={canvas.current} />}
         {showStats && phase === 'live' && <div class="statsbox">{w}×{h} · {stats.fps.toFixed(0)} fps · {(stats.kbps / 1000).toFixed(1)} Mbps · {stats.rtt} ms · {direct ? 'Direct' : 'Via Hub'} · {codec === 'h264' ? `H.264${encoder ? ` (${encoder})` : ''}` : 'JPEG'}</div>}
         {phase === 'live' && !touch && !readOnly && <div class="hint-exit">Exit control: Ctrl+Alt+Shift</div>}
@@ -302,7 +316,7 @@ export function Viewer({ d }: { d: Device }) {
         )}
         {phase === 'live' && !touch && (
           <div class={`toolbar ${bar ? '' : 'hidden'}`} role="toolbar" aria-label="Remote control" onPointerEnter={() => setBar(true)}>
-            {mons.length > 1 && <Menu label="Choose screen" icon={<Monitor size={20} />}>{mons.map((m, i) => <button role="menuitem" onClick={() => { setMon(i); send({ t: 'mon', mon: i }); }}>{i === mon && <Check size={16} />}{m.name || `Screen ${i + 1}`} · {m.w}×{m.h}</button>)}</Menu>}
+            {mons.length > 1 && <Menu label={`Screen: ${mons[mon]?.name || mon + 1}`} icon={<><Monitor size={20} /><span class="monnum">{mon < mons.length && mons[mon]?.name === 'All screens' ? 'All' : mon + 1}</span></>}>{mons.map((m, i) => <button role="menuitem" onClick={() => pickScreen(i)}>{i === mon && <Check size={16} />}{m.name || `Screen ${i + 1}`} · {m.w}×{m.h}</button>)}</Menu>}
             <Menu label="Quality" icon={<Gauge size={20} />}>{qualities.map(([k, l]) => <button role="menuitem" onClick={() => { setQuality(k); localStorage.setItem('rouse.quality', k); send({ t: 'quality', quality: k }); }}>{quality === k && <Check size={16} />}{l}</button>)}</Menu>
             {!readOnly && !android && d.platform === 'windows' && <Button variant="icon" aria-label="Send Ctrl+Alt+Del" title="Ctrl+Alt+Del" onClick={() => send({ t: 'cad' })}><Command size={20} /></Button>}
             {!readOnly && <Button variant="icon" aria-label="Dictate" title="Dictate or type text to send" onClick={() => setDictate(true)}><Mic size={20} /></Button>}
@@ -333,11 +347,12 @@ export function Viewer({ d }: { d: Device }) {
             {d.platform === 'windows' && <button onClick={() => send({ t: 'cad' })}>Ctrl Alt Del</button>}
             {Array.from({ length: 12 }, (_, i) => <button onClick={() => key('F' + (i + 1))}>F{i + 1}</button>)}
           </div>}
+          {mons.length > 1 && <Menu up label={`Screen: ${mons[mon]?.name || mon + 1}`} icon={<><Monitor size={20} /><span class="monnum">{mons[mon]?.name === 'All screens' ? 'All' : mon + 1}</span></>}>
+            {mons.map((m, i) => <button role="menuitem" onClick={() => pickScreen(i)}>{i === mon && <Check size={16} />}{m.name || `Screen ${i + 1}`} · {m.w}×{m.h}</button>)}
+          </Menu>}
           {!android && <Button variant="icon" aria-label={mode === 'trackpad' ? 'Switch to touch mode' : 'Switch to trackpad mode'} onClick={() => setMode(mode === 'trackpad' ? 'touch' : 'trackpad')}>{mode === 'trackpad' ? <MousePointer2 size={20} /> : <Hand size={20} />}</Button>}
           <Menu up label="More" >
             {qualities.map(([k, l]) => <button role="menuitem" onClick={() => { setQuality(k); send({ t: 'quality', quality: k }); }}>{quality === k && <Check size={16} />}Quality: {l}</button>)}
-            {mons.length > 1 && <hr />}
-            {mons.length > 1 && mons.map((m, i) => <button role="menuitem" onClick={() => { setMon(i); send({ t: 'mon', mon: i }); }}>{i === mon && <Check size={16} />}{m.name || `Screen ${i + 1}`}</button>)}
             <hr />
             {!readOnly && <button role="menuitem" onClick={sendClip}><Clipboard size={16} />Send clipboard</button>}
             <button role="menuitem" onClick={() => setShowStats(!showStats)}><ChartLine size={16} />{showStats ? 'Hide' : 'Show'} stats</button>

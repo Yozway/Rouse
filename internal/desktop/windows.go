@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"os/exec"
 	"runtime"
@@ -75,7 +76,15 @@ func (w *win) Monitors() ([]proto.Monitor, error) {
 	out := make([]proto.Monitor, 0, n)
 	for i := 0; i < n; i++ {
 		b := screenshot.GetDisplayBounds(i)
-		out = append(out, proto.Monitor{Index: i, Name: "Screen " + string(rune('1'+i)), X: b.Min.X, Y: b.Min.Y, W: b.Dx(), H: b.Dy(), Primary: b.Min.X == 0 && b.Min.Y == 0})
+		out = append(out, proto.Monitor{Index: i, Name: fmt.Sprintf("Screen %d", i+1), X: b.Min.X, Y: b.Min.Y, W: b.Dx(), H: b.Dy(), Primary: b.Min.X == 0 && b.Min.Y == 0})
+	}
+	if len(out) > 1 {
+		// Every screen in one picture (the capture and mouse both use desktop coordinates).
+		u := image.Rect(out[0].X, out[0].Y, out[0].X+out[0].W, out[0].Y+out[0].H)
+		for _, m := range out[1:] {
+			u = u.Union(image.Rect(m.X, m.Y, m.X+m.W, m.Y+m.H))
+		}
+		out = append(out, proto.Monitor{Index: len(out), Name: "All screens", X: u.Min.X, Y: u.Min.Y, W: u.Dx(), H: u.Dy()})
 	}
 	return out, nil
 }
@@ -281,7 +290,9 @@ func (w *win) SetClipboard(s string) error {
 func (w *win) Close() {}
 
 func hideCmd(c *exec.Cmd) {
-	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	// CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS: encoding must never make
+	// the PC itself feel slow for the person sitting at it.
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000 | 0x00004000}
 }
 
 func enableDPI() { EnableDPIAwareness() }
