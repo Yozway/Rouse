@@ -1,6 +1,6 @@
 // Remote desktop viewer (03 §6.6). Full-screen stage, floating toolbar, phone trackpad/touch modes.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { X, Monitor, Gauge, Keyboard, Maximize, Minimize, Clipboard, ChartLine, Command, MousePointer2, Hand, ArrowLeft, Circle, Square, RotateCcw, Lock, Check, Mic, Send, ChevronDown, ChevronUp, PanelTop, PanelBottom } from 'lucide-preact';
+import { X, Monitor, Gauge, Keyboard, Maximize, Minimize, Clipboard, ChartLine, Command, MousePointer2, Hand, ArrowLeft, Circle, Square, RotateCcw, Lock, Check, Mic, Send, ChevronDown, ChevronUp, PanelTop, PanelBottom, Activity } from 'lucide-preact';
 import type { Device, Monitor as Mon } from '../api/types';
 import { R, has } from '../api/types';
 import { openWS } from '../lib/session';
@@ -8,7 +8,7 @@ import { JpegDecoder, H264Decoder, h264Supported } from './decoder';
 import { Button, Spinner, Menu, Sheet } from '../ui/kit';
 import { go } from '../lib/router';
 import { toast } from '../lib/toast';
-import { duration } from '../lib/format';
+import { duration, bytes, rate, pct, temp, level } from '../lib/format';
 
 type Phase = 'ticket' | 'connecting' | 'consent' | 'video' | 'live' | 'ended' | 'error';
 const qualities: [string, string][] = [['auto', 'Auto'], ['sharp', 'Sharp'], ['smooth', 'Smooth'], ['saver', 'Data saver']];
@@ -32,6 +32,10 @@ export function Viewer({ d }: { d: Device }) {
   const [direct, setDirect] = useState(false);
   const [stats, setStats] = useState({ fps: 0, kbps: 0, rtt: 0 });
   const [showStats, setShowStats] = useState(false);
+  // Device health overlay (live CPU, memory, temperatures…). On by default, remembered per browser.
+  const [health, setHealth] = useState(localStorage.getItem('rouse.health') !== 'off');
+  const toggleHealth = () => { const v = !health; setHealth(v); localStorage.setItem('rouse.health', v ? 'on' : 'off'); };
+  const hud = useRef<HTMLDivElement>(null);
   const [bar, setBar] = useState(true);
   const [dock, setDock] = useState<'top' | 'bottom'>(localStorage.getItem('rouse.dock') === 'bottom' ? 'bottom' : 'top');
   const [full, setFull] = useState(false);
@@ -141,6 +145,19 @@ export function Viewer({ d }: { d: Device }) {
     if (phase !== 'live' || touch) return;
     setBar(true); hideBarSoon(2000);
     return () => clearTimeout(barT.current);
+  }, [phase]);
+
+  // The overlay lets clicks through; it also fades when the pointer comes near so it never hides the remote.
+  useEffect(() => {
+    if (phase !== 'live' || touch) return;
+    const mv = (e: PointerEvent) => {
+      const el = hud.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect(), m = 24;
+      el.classList.toggle('faded', e.clientX > r.left - m && e.clientX < r.right + m && e.clientY > r.top - m && e.clientY < r.bottom + m);
+    };
+    window.addEventListener('pointermove', mv);
+    return () => window.removeEventListener('pointermove', mv);
   }, [phase]);
 
   // Full screen state.
@@ -310,7 +327,12 @@ export function Viewer({ d }: { d: Device }) {
       <div class="screen" ref={screen} tabIndex={0} style={{ cursor: touch ? 'default' : readOnly ? 'default' : 'none' }}>
         <canvas ref={canvas} style={{ width: fit ? Math.floor(w * fit) : undefined, height: fit ? Math.floor(h * fit) : undefined, visibility: phase === 'live' ? 'visible' : 'hidden', cursor: touch || readOnly ? 'default' : 'crosshair', transform: zoom.s > 1 ? `scale(${zoom.s})` : undefined, transformOrigin: `${cursor.x * 100}% ${cursor.y * 100}%` }} />
         {touch && mode === 'trackpad' && !android && phase === 'live' && <CursorDot c={cursor} canvas={canvas.current} />}
-        {showStats && phase === 'live' && <div class="statsbox">{w}×{h} · {stats.fps.toFixed(0)} fps · {(stats.kbps / 1000).toFixed(1)} Mbps · {stats.rtt} ms · {direct ? 'Direct' : 'Via Hub'} · {codec === 'h264' ? `H.264${encoder ? ` (${encoder})` : ''}` : 'JPEG'}</div>}
+        {phase === 'live' && (showStats || health) && (
+          <div class="hud" ref={hud}>
+            {health && <HealthPanel d={d} />}
+            {showStats && <div class="statsbox">{w}×{h} · {stats.fps.toFixed(0)} fps · {(stats.kbps / 1000).toFixed(1)} Mbps · {stats.rtt} ms · {direct ? 'Direct' : 'Via Hub'} · {codec === 'h264' ? `H.264${encoder ? ` (${encoder})` : ''}` : 'JPEG'}</div>}
+          </div>
+        )}
         {phase === 'live' && !touch && !readOnly && <div class="hint-exit">Exit control: Ctrl+Alt+Shift</div>}
         {phase === 'live' && readOnly && <div class="hint-exit">View only</div>}
         {phase !== 'live' && (
@@ -340,7 +362,8 @@ export function Viewer({ d }: { d: Device }) {
             {!readOnly && <Button variant="icon" aria-label="Dictate" title="Dictate or type text to send" onClick={() => setDictate(true)}><Mic size={20} /></Button>}
             {!readOnly && <Button variant="icon" aria-label="Send my clipboard" title={remoteClip ? 'Clipboard synced' : 'Send clipboard'} onClick={sendClip}><Clipboard size={20} /></Button>}
             {!readOnly && <Button variant="icon" aria-label={kbLocked ? 'System keys captured' : 'Capture system keys'} title="Keyboard lock" aria-pressed={kbLocked} onClick={lockKeys}><Lock size={20} /></Button>}
-            <Button variant="icon" aria-label="Show stats" aria-pressed={showStats} onClick={() => setShowStats(!showStats)}><ChartLine size={20} /></Button>
+            <Button variant="icon" aria-label={health ? 'Hide device health' : 'Show device health'} title="Device health (CPU, memory, temperature)" aria-pressed={health} onClick={toggleHealth}><Activity size={20} /></Button>
+            <Button variant="icon" aria-label="Show stream stats" title="Stream stats" aria-pressed={showStats} onClick={() => setShowStats(!showStats)}><ChartLine size={20} /></Button>
             <Button variant="icon" aria-label={full ? 'Exit full screen' : 'Full screen'} onClick={toggleFull}>{full ? <Minimize size={20} /> : <Maximize size={20} />}</Button>
             <Button variant="icon" aria-label={dock === 'top' ? 'Move toolbar to bottom' : 'Move toolbar to top'} title={dock === 'top' ? 'Move toolbar to bottom' : 'Move toolbar to top'}
               onClick={() => { const nd = dock === 'top' ? 'bottom' : 'top'; setDock(nd); localStorage.setItem('rouse.dock', nd); }}>
@@ -378,7 +401,8 @@ export function Viewer({ d }: { d: Device }) {
             {qualities.map(([k, l]) => <button role="menuitem" onClick={() => { setQuality(k); send({ t: 'quality', quality: k }); }}>{quality === k && <Check size={16} />}Quality: {l}</button>)}
             <hr />
             {!readOnly && <button role="menuitem" onClick={sendClip}><Clipboard size={16} />Send clipboard</button>}
-            <button role="menuitem" onClick={() => setShowStats(!showStats)}><ChartLine size={16} />{showStats ? 'Hide' : 'Show'} stats</button>
+            <button role="menuitem" onClick={toggleHealth}><Activity size={16} />{health ? 'Hide' : 'Show'} device health</button>
+            <button role="menuitem" onClick={() => setShowStats(!showStats)}><ChartLine size={16} />{showStats ? 'Hide' : 'Show'} stream stats</button>
             <button role="menuitem" onClick={toggleFull}><Maximize size={16} />Full screen</button>
           </Menu>
           <span class="grow" />
@@ -463,5 +487,31 @@ function CursorDot({ c, canvas }: { c: { x: number; y: number }; canvas: HTMLCan
     <svg class="vcursor" style={{ left: r.left - p.left + c.x * r.width, top: r.top - p.top + c.y * r.height }} viewBox="0 0 18 18" aria-hidden="true">
       <path d="M2 2l12 5-5 2-2 5z" fill="#fff" stroke="#000" stroke-width="1.2" stroke-linejoin="round" />
     </svg>
+  );
+}
+
+/** Live health of the device being controlled. Fed by the live store (2 s samples while this tab is open). */
+function HealthPanel({ d }: { d: Device }) {
+  const m = d.metrics;
+  const stale = !m || Date.now() - m.ts > 30_000;
+  const tlevel = (c: number | null | undefined) => (c == null ? '' : c > 85 ? 'crit' : c >= 70 ? 'warn' : '');
+  const bar = (v: number | null | undefined) => <span class="hbar"><span class={level(v)} style={{ width: `${Math.max(0, Math.min(100, v ?? 0))}%` }} /></span>;
+  const mem = m && m.memTotal ? (m.memUsed / m.memTotal) * 100 : null;
+  const disks = (m?.disks ?? []).filter((x) => x.total > 0).slice(0, 3);
+  return (
+    <div class="health" aria-label={`${d.name} health`}>
+      <div class="hhead"><span class={`hdot ${d.status}`} />{d.name}<span class="hmuted">{d.status === 'online' ? (stale ? 'waiting for data' : 'live') : d.status}</span></div>
+      {m && <>
+        <div class="hrow"><span>CPU</span>{bar(m.cpu)}<b class={level(m.cpu)}>{pct(m.cpu)}</b></div>
+        {m.gpu && m.gpu.pct != null && <div class="hrow"><span>GPU</span>{bar(m.gpu.pct)}<b class={level(m.gpu.pct)}>{pct(m.gpu.pct)}</b></div>}
+        <div class="hrow"><span>RAM</span>{bar(mem)}<b class={level(mem)}>{bytes(m.memUsed)} / {bytes(m.memTotal, 0)}</b></div>
+        {(m.tempCpu != null || m.tempGpu != null) && <div class="hrow"><span>Temp</span><b>{m.tempCpu != null && <span class={tlevel(m.tempCpu)}>CPU {temp(m.tempCpu)}</span>}{m.tempCpu != null && m.tempGpu != null && ' · '}{m.tempGpu != null && <span class={tlevel(m.tempGpu)}>GPU {temp(m.tempGpu)}</span>}</b></div>}
+        {disks.map((x) => { const p = (x.used / x.total) * 100; return <div class="hrow"><span>{x.mount.length > 6 ? x.mount.slice(0, 6) + '…' : x.mount}</span>{bar(p)}<b class={level(p)}>{bytes(x.total - x.used, 0)} free</b></div>; })}
+        <div class="hrow"><span>Net</span><b>↓ {rate(m.netRx)} · ↑ {rate(m.netTx)}</b></div>
+        {m.battery && <div class="hrow"><span>Battery</span>{bar(m.battery.pct)}<b class={m.battery.pct <= 15 && !m.battery.charging ? 'crit' : ''}>{Math.round(m.battery.pct)}%{m.battery.charging ? ' ⚡' : ''}</b></div>}
+        <div class="hrow"><span>Up</span><b>{duration(m.uptime)}{m.user ? ` · ${m.user}` : ''}{m.procs ? ` · ${m.procs} procs` : ''}</b></div>
+      </>}
+      {!m && <div class="hmuted">No readings yet.</div>}
+    </div>
   );
 }

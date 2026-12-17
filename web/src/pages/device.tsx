@@ -25,7 +25,7 @@ const Files = lazy(() => import('./files').then((m) => m.FilesTab));
 export function DevicePage({ id, tab }: { id: string; tab: string }) {
   const d = devices.value[id];
   useTitle(d?.name ?? 'Device');
-  useEffect(() => { watch(d && d.status === 'online' && tab === 'overview' ? [id] : []); return () => watch([]); }, [id, tab, d?.status]);
+  useEffect(() => { watch(d && d.status === 'online' && (tab === 'overview' || tab === 'control') ? [id] : []); return () => watch([]); }, [id, tab, d?.status]);
   if (!d) {
     return <div class="page"><EmptyState title="That device isn't here" text="It may have been removed, or you no longer have access to it." action={<Button variant="primary" onClick={() => go('/')}>Back to devices</Button>} /></div>;
   }
