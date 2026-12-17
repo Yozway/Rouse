@@ -24,12 +24,20 @@ $Exe = Join-Path $Dir "rouse.exe"
 function Say($m) { Write-Host "> $m" -ForegroundColor Yellow }
 function Ok($m) { Write-Host "OK $m" -ForegroundColor Green }
 function Die($m) { Write-Host "X $m" -ForegroundColor Red; exit 1 }
+# rouse.exe is a windowed program: PowerShell only waits for it, and only sets $LASTEXITCODE,
+# when its output is piped. Windows PowerShell 5.1 also turns anything it writes to stderr into a
+# fatal error under ErrorActionPreference=Stop. So every call goes through here; returns the exit code.
+function Invoke-Rouse {
+    $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    try { & $Exe @args 2>&1 | ForEach-Object { Write-Host "  $_" } } finally { $ErrorActionPreference = $eap }
+    return $LASTEXITCODE
+}
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Die "Open PowerShell as administrator (right-click Start -> Terminal (Admin)) and run the command again." }
 
 if ($Uninstall) {
-    if (Test-Path $Exe) { & $Exe service uninstall }
+    if (Test-Path $Exe) { $null = Invoke-Rouse service uninstall }
     Get-NetFirewallRule -DisplayName "Rouse*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     Remove-Item -Recurse -Force $Dir -ErrorAction SilentlyContinue
     Ok "Rouse removed. Settings stay in $env:ProgramData\Rouse; delete that folder to forget this device."
@@ -53,9 +61,21 @@ try {
     if ($want -ne $got) { Die "The download is damaged (checksum mismatch). Try again." }
     Ok "Download verified"
 
-    if (Test-Path $Exe) { & $Exe service stop 2>$null | Out-Null }
+    if (Test-Path $Exe) {
+        Say "Stopping the running Rouse..."
+        # Quietly: "already stopped" is fine. (Piped so PowerShell waits; stderr kept from being fatal.)
+        $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        & $Exe service stop 2>&1 | Out-Null
+        $ErrorActionPreference = $eap
+        Stop-Service rouse -ErrorAction SilentlyContinue
+        # The tray helper (and a service stuck starting) keep rouse.exe locked: end Rouse's own processes.
+        Get-Process -Name rouse -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe } | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-    Copy-Item "$tmp\rouse.exe" $Exe -Force
+    for ($i = 1; ; $i++) {
+        try { Copy-Item "$tmp\rouse.exe" $Exe -Force; break }
+        catch { if ($i -ge 10) { Die "Couldn't replace $Exe (still in use). Close Rouse from its tray icon and run this again." }; Start-Sleep 1 }
+    }
     Unblock-File $Exe
     # Add to PATH for `rouse status` etc.
     $mp = [Environment]::GetEnvironmentVariable("Path", "Machine")
@@ -70,18 +90,16 @@ try {
 
     if ($Code) {
         if (-not $Hub) { Die "-Code needs -Hub too." }
-        & $Exe enroll $Hub $Code
-        if ($LASTEXITCODE -ne 0) { exit 1 }
-        & $Exe service install
+        if ((Invoke-Rouse enroll $Hub $Code) -ne 0) { Die "Couldn't join the Hub (see above)." }
+        if ((Invoke-Rouse service install) -ne 0) { Die "Couldn't set up the Rouse service (see above)." }
     } elseif ($AsHub) {
-        & $Exe service install --hub
+        if ((Invoke-Rouse service install --hub) -ne 0) { Die "Couldn't set up the Rouse service (see above)." }
         Start-Sleep 3
         # rouse.exe is a windowed program, so read the code from its file.
         $codeFile = Join-Path $env:ProgramData "Rouse\setup-code"
         if (Test-Path $codeFile) { Ok ("Setup code: " + (Get-Content $codeFile -Raw).Trim() + "  (open http://localhost:8765 to create the owner account)") }
     } else {
-        & $Exe service install --peer
-        if ($LASTEXITCODE -ne 0) { exit 1 }
+        if ((Invoke-Rouse service install --peer) -ne 0) { Die "Couldn't set up the Rouse service (see above)." }
         if (-not (Test-Path (Join-Path $env:ProgramFiles "Tailscale\tailscale.exe"))) {
             Say "Install Tailscale (tailscale.com/download) and sign in, so your other devices can reach this PC."
         }

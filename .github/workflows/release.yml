@@ -48,10 +48,7 @@ jobs:
           - { runner: ubuntu-latest, goos: linux, goarch: arm, goarm: '7', name: rouse-linux-armv7, cgo: '0' }
           - { runner: ubuntu-latest, goos: windows, goarch: amd64, name: rouse-windows-amd64.exe, cgo: '0', extra: '-H windowsgui' }
           - { runner: ubuntu-latest, goos: windows, goarch: arm64, name: rouse-windows-arm64.exe, cgo: '0', extra: '-H windowsgui' }
-          # macOS screen capture needs cgo, so this builds on an Apple runner. The same job also builds
-          # the Intel Mac binary (next step), so a release needs one macOS runner, not two: hosted
-          # macOS runners are scarce and a job left waiting for one blocks the whole release.
-          - { runner: macos-latest, goos: darwin, goarch: arm64, name: rouse-darwin-arm64, cgo: '1' }
+          # macOS builds in its own job (macos, below) after the release is published.
     steps:
       - uses: actions/checkout@v4
       - name: Version
@@ -75,23 +72,10 @@ jobs:
           go build -trimpath \
             -ldflags "-s -w -X main.version=${REL} -X github.com/yozway/rouse/internal/agent.ReleasePubKey=${PUB} ${{ matrix.extra }}" \
             -o dist/${{ matrix.name }} ./cmd/rouse
-      - name: Build Intel Mac (cross-compiled on Apple Silicon)
-        if: matrix.goos == 'darwin'
-        env:
-          GOOS: darwin
-          GOARCH: amd64
-          CGO_ENABLED: '1'
-          CC: clang -arch x86_64
-          PUB: ${{ vars.ROUSE_RELEASE_PUB }}
-        run: |
-          go build -trimpath \
-            -ldflags "-s -w -X main.version=${REL} -X github.com/yozway/rouse/internal/agent.ReleasePubKey=${PUB}" \
-            -o dist/rouse-darwin-amd64 ./cmd/rouse
-          file dist/rouse-darwin-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.name }}
-          path: dist/
+          path: dist/${{ matrix.name }}
           if-no-files-found: error
 
   android:
@@ -170,3 +154,50 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$REL" dist/* --title "Rouse $REL" --notes-file .github/release-notes.md --generate-notes --target "$GITHUB_SHA"
+
+  # macOS screen capture needs cgo, so the Mac binaries build on a hosted macOS runner. Those are
+  # often unavailable for a long time, so this runs after the release is published and adds the
+  # Mac files to it (updating and re-signing SHA256SUMS.txt). If it's cancelled, use "Re-run
+  # failed jobs" on the run: it only touches the Mac files.
+  macos:
+    needs: publish
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        run: '[ -n "$REL" ] || echo "REL=$(tr -d "[:space:]" < VERSION)" >> "$GITHUB_ENV"'
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build (Apple Silicon, and Intel cross-compiled)
+        env:
+          GOOS: darwin
+          CGO_ENABLED: '1'
+          PUB: ${{ vars.ROUSE_RELEASE_PUB }}
+        run: |
+          flags="-s -w -X main.version=${REL} -X github.com/yozway/rouse/internal/agent.ReleasePubKey=${PUB}"
+          GOARCH=arm64 go build -trimpath -ldflags "$flags" -o dist/rouse-darwin-arm64 ./cmd/rouse
+          GOARCH=amd64 CC="clang -arch x86_64" go build -trimpath -ldflags "$flags" -o dist/rouse-darwin-amd64 ./cmd/rouse
+          file dist/rouse-darwin-*
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'dist/rouse-darwin-*'
+      - name: Add to the release, update checksums and signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROUSE_RELEASE_KEY: ${{ secrets.ROUSE_RELEASE_KEY }}
+        run: |
+          cd dist
+          gh release download "$REL" --pattern SHA256SUMS.txt --clobber
+          # Drop Mac lines from an earlier attempt, then add this build's.
+          grep -v ' rouse-darwin-' SHA256SUMS.txt > sums.tmp || true
+          shasum -a 256 rouse-darwin-arm64 rouse-darwin-amd64 >> sums.tmp
+          mv sums.tmp SHA256SUMS.txt && cat SHA256SUMS.txt
+          files="rouse-darwin-arm64 rouse-darwin-amd64 SHA256SUMS.txt"
+          if [ -n "$ROUSE_RELEASE_KEY" ]; then go run ../tools/signsums SHA256SUMS.txt; files="$files SHA256SUMS.txt.sig"; fi
+          gh release upload "$REL" $files --clobber
