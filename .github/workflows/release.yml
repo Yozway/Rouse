@@ -48,10 +48,10 @@ jobs:
           - { runner: ubuntu-latest, goos: linux, goarch: arm, goarm: '7', name: rouse-linux-armv7, cgo: '0' }
           - { runner: ubuntu-latest, goos: windows, goarch: amd64, name: rouse-windows-amd64.exe, cgo: '0', extra: '-H windowsgui' }
           - { runner: ubuntu-latest, goos: windows, goarch: arm64, name: rouse-windows-arm64.exe, cgo: '0', extra: '-H windowsgui' }
-          # macOS screen capture needs cgo, so these build on Apple runners.
+          # macOS screen capture needs cgo, so this builds on an Apple runner. The same job also builds
+          # the Intel Mac binary (next step), so a release needs one macOS runner, not two: hosted
+          # macOS runners are scarce and a job left waiting for one blocks the whole release.
           - { runner: macos-latest, goos: darwin, goarch: arm64, name: rouse-darwin-arm64, cgo: '1' }
-          # Intel Macs: cross-compiled on Apple Silicon (clang targets x86_64).
-          - { runner: macos-latest, goos: darwin, goarch: amd64, name: rouse-darwin-amd64, cgo: '1', cc: 'clang -arch x86_64' }
     steps:
       - uses: actions/checkout@v4
       - name: Version
@@ -75,10 +75,24 @@ jobs:
           go build -trimpath \
             -ldflags "-s -w -X main.version=${REL} -X github.com/yozway/rouse/internal/agent.ReleasePubKey=${PUB} ${{ matrix.extra }}" \
             -o dist/${{ matrix.name }} ./cmd/rouse
+      - name: Build Intel Mac (cross-compiled on Apple Silicon)
+        if: matrix.goos == 'darwin'
+        env:
+          GOOS: darwin
+          GOARCH: amd64
+          CGO_ENABLED: '1'
+          CC: clang -arch x86_64
+          PUB: ${{ vars.ROUSE_RELEASE_PUB }}
+        run: |
+          go build -trimpath \
+            -ldflags "-s -w -X main.version=${REL} -X github.com/yozway/rouse/internal/agent.ReleasePubKey=${PUB}" \
+            -o dist/rouse-darwin-amd64 ./cmd/rouse
+          file dist/rouse-darwin-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.name }}
-          path: dist/${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
 
   android:
     needs: web
