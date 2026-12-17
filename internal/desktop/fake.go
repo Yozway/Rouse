@@ -22,7 +22,7 @@ type Fake struct {
 func NewFake() *Fake { return &Fake{W: 1280, H: 720} }
 
 func (f *Fake) Monitors() ([]proto.Monitor, error) {
-	return []proto.Monitor{{Index: 0, Name: "Test screen", W: f.W, H: f.H, Primary: true}}, nil
+	return []proto.Monitor{{Index: 0, Name: "Screen 1", W: f.W, H: f.H, Primary: true}, {Index: 1, Name: "Screen 2", X: f.W, W: f.W, H: f.H}}, nil
 }
 
 func (f *Fake) Capture(proto.Monitor) (*image.RGBA, error) {

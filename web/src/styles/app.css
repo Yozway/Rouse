@@ -290,7 +290,7 @@ textarea.input { padding: var(--s3); min-height: 120px; resize: vertical; line-h
 .menu-wrap { position: relative; }
 .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; min-width: 200px; padding: 6px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--border); box-shadow: var(--shadow-pop); animation: fade var(--dur-fast); }
 .menu.up { top: auto; bottom: calc(100% + 4px); }
-.menu button, .menu a { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 40px; padding: 0 var(--s3); border: 0; border-radius: var(--r-sm); background: none; color: var(--text-1); font-size: 14px; text-align: left; cursor: pointer; text-decoration: none; }
+.menu button, .menu a { white-space: nowrap; display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 40px; padding: 0 var(--s3); border: 0; border-radius: var(--r-sm); background: none; color: var(--text-1); font-size: 14px; text-align: left; cursor: pointer; text-decoration: none; }
 .menu button:hover, .menu a:hover { background: var(--surface-3); }
 .menu .danger { color: var(--danger); }
 .menu hr { border: 0; height: 1px; background: var(--border); margin: 4px 0; }
@@ -394,8 +394,9 @@ textarea.input { padding: var(--s3); min-height: 120px; resize: vertical; line-h
 
 /* Remote desktop stage */
 .stage { position: fixed; inset: 0; z-index: 90; background: #000; color: #EEF0F4; display: flex; flex-direction: column; touch-action: none; user-select: none; -webkit-user-select: none; }
-.stage .screen { position: relative; flex: 1; overflow: hidden; display: grid; place-items: center; outline: none; }
-.stage canvas { max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: auto; transform-origin: 0 0; }
+.stage { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+.stage .screen { position: relative; flex: 1; min-height: 0; overflow: hidden; display: grid; place-items: center; outline: none; }
+.stage canvas { max-width: 100%; max-height: 100%; display: block; image-rendering: auto; transform-origin: 0 0; }
 /* Slim scroll strip: a 28px-wide touch area with only a thin handle drawn, so it barely covers the screen. */
 .stage .scroll-strip { position: absolute; right: 0; top: 50%; transform: translateY(-50%); height: min(45%, 260px); width: 28px; z-index: 4; display: flex; justify-content: center; align-items: center; touch-action: none; }
 .stage .scroll-strip .grip { width: 5px; height: 100%; border-radius: 3px; background: rgba(238, 240, 244, 0.4); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
@@ -408,8 +409,8 @@ textarea.input { padding: var(--s3); min-height: 120px; resize: vertical; line-h
 .toolbar.hidden { opacity: 0; transform: translate(-50%, -120%); pointer-events: none; }
 .toolbar .btn.icon { color: #A3AAB8; } .toolbar .btn.icon:hover { background: #232834; color: #EEF0F4; }
 .toolbar .sep { width: 1px; height: 24px; background: #262B36; margin: 0 4px; }
-.toolbar .menu { background: #1A1E27; border-color: #262B36; color: #EEF0F4; }
-.toolbar .menu button { color: #EEF0F4; } .toolbar .menu button:hover { background: #232834; }
+.toolbar .menu, .mbar .menu { background: #1A1E27; border-color: #262B36; color: #EEF0F4; }
+.toolbar .menu button, .mbar .menu button { color: #EEF0F4; } .toolbar .menu button:hover, .mbar .menu button:hover { background: #232834; }
 .statsbox { position: absolute; z-index: 4; left: var(--s3); top: var(--s3); font: 12px/16px var(--mono); padding: 4px 8px; border-radius: 6px; background: rgb(0 0 0 / .6); color: #EEF0F4; pointer-events: none; }
 .mbar { display: flex; gap: 4px; align-items: center; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); overflow-x: auto; background: #12151C; border-top: 1px solid #262B36; scrollbar-width: none; }
 .mbar .btn.icon, .mbar .btn.ghost { color: #EEF0F4; flex: none; }
@@ -442,3 +443,4 @@ table.kv td:first-child { color: var(--text-2); width: 40%; padding-right: var(-
   .wake .ring { opacity: .8; }
   .spin { animation: rot 1.6s linear infinite !important; animation-iteration-count: infinite !important; animation-duration: 1.6s !important; }
 }
+.monnum { font: 700 11px var(--mono); margin-left: 2px; }
