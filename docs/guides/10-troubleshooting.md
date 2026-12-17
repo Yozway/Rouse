@@ -2,11 +2,15 @@
 
 **First, try this:** on the device with the problem, run `rouse doctor` (Windows: in PowerShell as admin). It checks everything and tells you what to fix. On Android, open Rouse → **Checklist**.
 
-## Can't open the dashboard / "Can't reach your Hub"
-1. Is **Tailscale connected** on the device you're holding? Open the Tailscale app and check.
-2. Is the **Hub on**, plugged in, and on Wi-Fi? (Android Hub: is the Rouse notification showing?)
-3. Did the Hub's Tailscale sign out? Check the admin console, and **Disable key expiry** for the Hub ([guide](01-getting-started.md#two-important-tailscale-settings)).
-4. Android Hub stopped after a while? Battery optimization was probably turned back on, or your phone brand needs extra steps. Open Rouse → Checklist.
+## Can't open the dashboard / "Can't reach Rouse"
+1. Is **Tailscale connected** on the device you're holding, with **your** account? Open the Tailscale app and check.
+2. Is the device you're opening **on**? Try another one's address: `http://<device-name>:8765`, or `http://localhost:8765` on a PC with Rouse.
+3. "isn't allowed to use this Rouse": the device you're holding is signed in to a different Tailscale account. Switch accounts, or have the owner add that login in **Settings → People**.
+4. Android stopped after a while? Battery optimization was probably turned back on, or your phone brand needs extra steps. Open Rouse → Checklist.
+
+## A device is missing
+- It appears within about 20 seconds once Rouse runs on it and it's online in Tailscale **with the same account**. Shared devices from someone else's tailnet are never added automatically.
+- Run `rouse doctor` on it.
 
 ## A device shows Offline but it's on
 - Check Tailscale is connected on that device.
@@ -32,19 +36,20 @@ Go through these in order. Most problems are the first three.
 | Can see but can't click (Mac) | Turn on **Accessibility** for Rouse |
 | Wayland asks every time | Tick "Remember" in the share dialog; update your desktop if there's no such option |
 | Android: can see but can't tap | Turn on Rouse in **Accessibility** (and "Allow restricted settings" first on Android 13+) |
-| Laggy | Quality → **Smooth**; check the stats show **Direct**. "Via Hub" is slower. Install ffmpeg on the device for H.264 |
+| Laggy | Quality → **Smooth**; check the stats show **Direct**. "Relayed" is slower. Install ffmpeg on the device for H.264 |
 | Stats say JPEG although ffmpeg is installed | Restart Rouse on the device after installing ffmpeg; on Firefox, H.264 decoding may be unavailable, so JPEG is used |
 | "Waiting for someone to accept" | "Ask before remote control" is on for that device. Turn it off in the device's settings if you want unattended access |
 
 ## Terminal or files won't open
 - Try again: session links last 60 seconds.
-- If it says **"Connected via Hub"** and it's slow, the device may not be on Tailscale. Install and sign in to Tailscale there.
+- If it says it's **relayed** and it's slow, the device may not be on Tailscale. Install and sign in to Tailscale there.
 
 ## Forgot your password
-- An Owner or Admin can open you in **Settings → People** and tap **New password link**. The link lets you choose a new password.
-- Or, on the Hub machine: `sudo rouse reset-password <username>` prints a temporary password. (Android Hub: open Rouse on the phone → **Dashboard**; you're signed in there automatically as the phone's owner.)
+With the no-Hub setup there is no Rouse password: you sign in with Tailscale. With the older Hub setup:
+- An Owner or Admin can open you in **Settings → People** and tap **New password link**.
+- Or, on the Hub machine: `sudo rouse reset-password <username>` prints a temporary password.
 
-## Android Hub uses too much battery or gets warm
+## The Android app uses too much battery or gets warm
 - Make sure it's on Wi-Fi, not mobile data.
 - Lower the screen timeout and leave the screen off.
 - Remove the case and keep the phone somewhere cool.

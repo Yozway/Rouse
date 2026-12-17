@@ -128,7 +128,7 @@ func serviceStatus() (string, error) {
 
 func cmdService(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: rouse service install|uninstall|start|stop|restart|status [--hub]")
+		return errors.New("usage: rouse service install|uninstall|start|stop|restart|status [--peer|--hub]")
 	}
 	switch args[0] {
 	case "status":
@@ -144,12 +144,15 @@ func cmdService(args []string) error {
 			return err
 		}
 		for _, a := range args[1:] {
-			if a == "--hub" {
+			switch a {
+			case "--hub":
 				cfg.Mode = "hub"
+			case "--peer":
+				cfg.Mode = "peer"
 			}
 		}
 		if cfg.Mode == "" {
-			return errors.New("Join a Hub first (`rouse enroll <hub> <code>`) or add --hub to make this the Hub.")
+			cfg.Mode = "peer" // no Hub: sign in with Tailscale
 		}
 		if cfg.TermUser == "" {
 			cfg.TermUser = installingUser()

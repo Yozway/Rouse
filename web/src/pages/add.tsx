@@ -1,7 +1,7 @@
 // Add device wizard (03 §6.11).
 import { useEffect, useState } from 'preact/hooks';
 import { ArrowLeft, Laptop, Monitor, Terminal as TermIcon, Cpu, Smartphone, Power, Check, Download } from 'lucide-preact';
-import { post, patch, base, token, parse } from '../api/client';
+import { post, patch, base, token, parse, peerMode } from '../api/client';
 import { on, devices } from '../api/live';
 import type { Device, EnrollNew } from '../api/types';
 import { Button, CodeBlock, QRCard, Stepper, TextField, Switch, Setting, Banner, Seg, Spinner } from '../ui/kit';
@@ -25,6 +25,60 @@ const RELEASES = 'https://github.com/Yozway/Rouse/releases/latest';
 
 export function AddDevicePage() {
   useTitle('Add device');
+  if (peerMode.value) return <PeerAdd />;
+  return <HubAdd />;
+}
+
+const DL = 'https://github.com/Yozway/Rouse/releases/latest/download';
+const peerCmds: Record<string, string> = {
+  windows: `& ([scriptblock]::Create((irm ${DL}/install.ps1)))`,
+  linux: `curl -fsSL ${DL}/install.sh | sudo sh`,
+  darwin: `curl -fsSL ${DL}/install.sh | sudo sh`,
+};
+
+/** No Hub: install Rouse there, sign in to the same Tailscale account, done. */
+function PeerAdd() {
+  const [plat, setPlat] = useState<Plat | null>(null);
+  const known = useState(() => new Set(Object.keys(devices.value)))[0];
+  const fresh = Object.values(devices.value).find((d) => !known.has(d.id) && !d.wakeOnly);
+  const os = plat === 'pi' ? 'linux' : plat;
+  return (
+    <div class="page" style={{ maxWidth: 760 }}>
+      <div class="topbar">
+        <Button variant="icon" aria-label="Back" onClick={() => (plat ? setPlat(null) : go('/'))}><ArrowLeft size={22} /></Button>
+        <h1 class="t1">Add a device</h1>
+      </div>
+      {!plat && <>
+        <p class="muted">There's no Hub to join: put Rouse on the device and sign it in to <b>your Tailscale account</b>. It shows up here by itself.</p>
+        <div class="tiles mt4">
+          {plats.map((p) => <button class="tile" onClick={() => setPlat(p.k)}><p.i size={28} /><span><span class="t3" style={{ display: 'block' }}>{p.l}</span><span class="caption">{p.d}</span></span></button>)}
+        </div>
+      </>}
+      {plat === 'wake' && <WakeOnlyForm />}
+      {plat && plat !== 'wake' && <div class="stack">
+        <h2 class="t2">1. Install Tailscale and sign in</h2>
+        <p class="muted">Use the same account as your other devices: <a href="https://tailscale.com/download" target="_blank" rel="noopener">tailscale.com/download</a>.</p>
+        <h2 class="t2 mt4">2. Install Rouse</h2>
+        {plat === 'android' ? <>
+          <p>On the phone, download <a href={`${DL}/rouse-android.apk`}>rouse-android.apk</a>, open it and tap <b>Install</b>. Open Rouse and follow the checklist.</p>
+          <QRCard data={`${DL}/rouse-android.apk`} />
+          <p class="caption muted">Scan with the phone's camera to download.</p>
+        </> : <>
+          {plat === 'windows' && <p>Easiest: download <a href={`${DL}/Rouse-Setup.exe`}>Rouse-Setup.exe</a> on that PC and double-click it. Or paste this in PowerShell (as administrator):</p>}
+          {plat === 'darwin' && <p>Open Terminal on the Mac and paste:</p>}
+          {(plat === 'linux' || plat === 'pi') && <p>Open a terminal on the device (or SSH in) and paste:</p>}
+          <CodeBlock text={peerCmds[os as string]} />
+        </>}
+        <h2 class="t2 mt4">3. That's it</h2>
+        {fresh ? <Banner kind="info" title={`${fresh.name} is here`}
+            action={<Button variant="primary" onClick={() => go('/d/' + fresh.id)}>Open it</Button>}>It's ready to use.</Banner>
+          : <div class="row gap2 muted"><Spinner /> Waiting for it to appear. Rouse looks for your devices every 20 seconds.</div>}
+      </div>}
+    </div>
+  );
+}
+
+function HubAdd() {
   const [step, setStep] = useState(0);
   const [plat, setPlat] = useState<Plat | null>(null);
   const [enr, setEnr] = useState<EnrollNew | null>(null);

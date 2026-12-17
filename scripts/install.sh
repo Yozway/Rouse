@@ -1,6 +1,8 @@
 #!/bin/sh
 # Rouse installer for Linux (incl. Raspberry Pi) and macOS.
 #
+#   Install (no Hub, sign in with Tailscale):
+#                curl -fsSL https://github.com/Yozway/Rouse/releases/latest/download/install.sh | sudo sh
 #   Join a Hub:        curl -fsSL https://github.com/Yozway/Rouse/releases/latest/download/install.sh | sudo sh -s -- --hub http://old-phone:8765 --code ABCD-EFGH-JK
 #   Make this the Hub: curl -fsSL …/install.sh | sudo sh -s -- --as-hub
 #   Remove:            curl -fsSL …/install.sh | sudo sh -s -- --uninstall
@@ -102,7 +104,10 @@ elif [ "$AS_HUB" -eq 1 ]; then
   sleep 2
   "$BIN_DIR/rouse" setup-code || true
 else
-  say "Installed, but not joined to a Hub yet. Use the command from \"Add device\" in your dashboard."
+  "$BIN_DIR/rouse" service install --peer
+  command -v tailscale >/dev/null 2>&1 || [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ] || \
+    say "Install Tailscale (tailscale.com/download) and sign in, so your other devices can reach this one."
+  ok "Open http://localhost:8765 here, or this device's Tailscale name with :8765 from your other devices. Rouse signs you in with Tailscale."
 fi
 
 # Optional extras that make remote desktop better.

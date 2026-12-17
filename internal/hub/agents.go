@@ -350,7 +350,9 @@ func (h *Hub) setOnline(id string, online bool) {
 		}
 		h.st.AddPowerEvent(id, st)
 		h.broadcastDevice(id)
-		h.alerts.onStatus(id, status)
+		if h.alertsAbout(id) {
+			h.alerts.onStatus(id, status)
+		}
 	}
 }
 

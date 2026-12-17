@@ -38,6 +38,10 @@ type Device struct {
 	CreatedAt    int64              `json:"createdAt"`
 	LastSeen     int64              `json:"lastSeen"`
 	LastMetrics  *proto.Metrics     `json:"metrics"`
+	// No-Hub mode: another Rouse device, reached at PeerURL. PeerNode is its
+	// Tailscale node ID.
+	PeerURL  string `json:"peer,omitempty"`
+	PeerNode string `json:"-"`
 
 	// Live, not stored.
 	Status   string `json:"status"` // online, offline, asleep, waking
@@ -49,7 +53,7 @@ type Device struct {
 
 const devCols = `id, group_id, name, icon, hostname, platform, os, arch, version, pubkey, wake_only, is_hub, macs, addresses,
  capabilities, details, privacy, port, wake_ip, wake_ports, tags, notes, allow_control, ask_consent, paused, blocked,
- created_at, last_seen, last_metrics`
+ created_at, last_seen, last_metrics, peer_url, peer_node`
 
 func scanDevice(r interface{ Scan(...any) error }) (*Device, error) {
 	var d Device
@@ -57,7 +61,7 @@ func scanDevice(r interface{ Scan(...any) error }) (*Device, error) {
 	var macs, addr, caps, det, priv, wp, tags, lm string
 	err := r.Scan(&d.ID, &d.GroupID, &d.Name, &d.Icon, &d.Hostname, &d.Platform, &d.OS, &d.Arch, &d.Version, &d.PubKey,
 		&wo, &hub, &macs, &addr, &caps, &det, &priv, &d.Port, &d.WakeIP, &wp, &tags, &d.Notes, &ac, &ask, &pa, &bl,
-		&d.CreatedAt, &d.LastSeen, &lm)
+		&d.CreatedAt, &d.LastSeen, &lm, &d.PeerURL, &d.PeerNode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -90,10 +94,10 @@ func scanDevice(r interface{ Scan(...any) error }) (*Device, error) {
 
 func (s *Store) CreateDevice(d *Device) error {
 	d.CreatedAt = now()
-	_, err := s.DB.Exec(`INSERT INTO devices(`+devCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := s.DB.Exec(`INSERT INTO devices(`+devCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		d.ID, d.GroupID, d.Name, d.Icon, d.Hostname, d.Platform, d.OS, d.Arch, d.Version, d.PubKey, b2i(d.WakeOnly), b2i(d.IsHub),
 		js(nz(d.MACs)), js(d.Addresses), js(d.Capabilities), js(d.Details), js(d.DevPrivacy), d.Port, d.WakeIP, js(nzi(d.WakePorts)),
-		js(nz(d.Tags)), d.Notes, b2i(d.AllowControl), b2i(d.AskConsent), b2i(d.Paused), b2i(d.Blocked), d.CreatedAt, d.LastSeen, "")
+		js(nz(d.Tags)), d.Notes, b2i(d.AllowControl), b2i(d.AskConsent), b2i(d.Paused), b2i(d.Blocked), d.CreatedAt, d.LastSeen, "", d.PeerURL, d.PeerNode)
 	return err
 }
 
@@ -115,10 +119,10 @@ func nzi(s []int) []int {
 func (s *Store) SaveDevice(d *Device) error {
 	_, err := s.DB.Exec(`UPDATE devices SET group_id=?, name=?, icon=?, hostname=?, platform=?, os=?, arch=?, version=?, pubkey=?,
 	  wake_only=?, is_hub=?, macs=?, addresses=?, capabilities=?, details=?, privacy=?, port=?, wake_ip=?, wake_ports=?, tags=?, notes=?,
-	  allow_control=?, ask_consent=?, paused=?, blocked=?, last_seen=? WHERE id=?`,
+	  allow_control=?, ask_consent=?, paused=?, blocked=?, last_seen=?, peer_url=?, peer_node=? WHERE id=?`,
 		d.GroupID, d.Name, d.Icon, d.Hostname, d.Platform, d.OS, d.Arch, d.Version, d.PubKey, b2i(d.WakeOnly), b2i(d.IsHub),
 		js(nz(d.MACs)), js(d.Addresses), js(d.Capabilities), js(d.Details), js(d.DevPrivacy), d.Port, d.WakeIP, js(nzi(d.WakePorts)),
-		js(nz(d.Tags)), d.Notes, b2i(d.AllowControl), b2i(d.AskConsent), b2i(d.Paused), b2i(d.Blocked), d.LastSeen, d.ID)
+		js(nz(d.Tags)), d.Notes, b2i(d.AllowControl), b2i(d.AskConsent), b2i(d.Paused), b2i(d.Blocked), d.LastSeen, d.PeerURL, d.PeerNode, d.ID)
 	return err
 }
 

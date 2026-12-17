@@ -21,6 +21,7 @@ import (
 	"github.com/yozway/rouse/internal/proto"
 	"github.com/yozway/rouse/internal/secure"
 	"github.com/yozway/rouse/internal/store"
+	"github.com/yozway/rouse/internal/tailnet"
 )
 
 // Options configure a Hub.
@@ -32,6 +33,11 @@ type Options struct {
 	FakeDevs  int  // simulated devices (dev mode)
 	WebFS     http.FileSystem
 	LocalAuth string // secret that lets the on-device app sign in as owner (Android)
+
+	// PeerMode: no Hub. Every device runs Rouse, people sign in with their
+	// Tailscale account, and devices find each other through Tailscale.
+	PeerMode bool
+	Tailnet  tailnet.Client
 }
 
 // Hub is the running hub.
@@ -59,6 +65,10 @@ type Hub struct {
 	cancel     context.CancelFunc
 	selfID     string // device id of the hub's own agent
 	localAgent *agent.Agent
+	tsOwner    string // last known Tailscale login of this device
+	peers      map[string]*peerLink
+	candidates map[string]time.Time // peer base URLs learned from callers
+	ptok       *peerTokens
 }
 
 type oneTime struct {
@@ -92,6 +102,7 @@ func New(opt Options) (*Hub, error) {
 		opt: opt, st: st, key: key, box: box,
 		devices: map[string]*store.Device{}, agents: map[string]*agentConn{}, lives: map[*liveConn]struct{}{},
 		enroll: map[string]*oneTime{}, invites: map[string]*oneTime{}, tunnels: map[string]chan tunnelEnd{}, wakes: map[string]*wakeState{},
+		peers: map[string]*peerLink{}, candidates: map[string]time.Time{},
 		loginLimit: secure.NewLimiter(10, 10*time.Minute), codeLimit: secure.NewLimiter(10, 10*time.Minute),
 		srvCtx: ctx, cancel: cancel,
 	}
@@ -125,7 +136,9 @@ func (h *Hub) bootstrap() error {
 	}
 	h.ensureBuiltinRules()
 	p := filepath.Join(h.opt.DataDir, "setup-code")
-	if h.st.CountUsers() == 0 {
+	if h.opt.PeerMode {
+		_ = os.Remove(p) // the owner is whoever owns this device in Tailscale
+	} else if h.st.CountUsers() == 0 {
 		code := ""
 		if b, err := os.ReadFile(p); err == nil {
 			code = strings.TrimSpace(string(b))
@@ -163,6 +176,9 @@ func (h *Hub) Start() {
 	go h.scheduler()
 	go h.wakeOnlyProber()
 	go h.alerts.loop()
+	if h.opt.PeerMode {
+		h.startPeers()
+	}
 	if h.fake != nil {
 		go h.fake.run()
 	}
@@ -270,7 +286,7 @@ func (h *Hub) SetSelf(id string) {
 // EnrollSelf registers the hub's own agent without a code.
 func (h *Hub) EnrollSelf(pub, hostname, platform string) (string, error) {
 	g, _ := h.st.ListGroups()
-	d := &store.Device{ID: secure.RandomID(), GroupID: g[0].ID, Name: niceName(hostname, platform) + " (Hub)", Hostname: hostname, Platform: platform,
+	d := &store.Device{ID: secure.RandomID(), GroupID: g[0].ID, Name: niceName(hostname, platform) + hubSuffix(h.opt.PeerMode), Hostname: hostname, Platform: platform,
 		PubKey: pub, IsHub: true, Port: h.opt.Port, AllowControl: true}
 	if err := h.st.CreateDevice(d); err != nil {
 		return "", err
@@ -313,4 +329,21 @@ func (h *Hub) DeviceCount() int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return len(h.devices)
+}
+
+func hubSuffix(peer bool) string {
+	if peer {
+		return ""
+	}
+	return " (Hub)"
+}
+
+// HasDevice reports whether id is in this Rouse's device list.
+func (h *Hub) HasDevice(id string) bool {
+	if id == "" {
+		return false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.devices[id] != nil
 }

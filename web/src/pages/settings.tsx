@@ -1,7 +1,7 @@
 // Settings (03 §6.14): account, browsers, users, groups, Hub, about.
 import { useEffect, useState } from 'preact/hooks';
 import { User as UserIcon, Monitor, Users, FolderKey, Server, Info, LogOut, Trash, Plus, Link as LinkIcon, ChevronRight, ArrowLeft, ExternalLink } from 'lucide-preact';
-import { post, patch, del, setToken } from '../api/client';
+import { post, patch, del, setToken, peerMode } from '../api/client';
 import { me, stopLive, deviceList } from '../api/live';
 import type { Group, Session, User, Settings, Role, Info as HubInfo } from '../api/types';
 import { R, RightNames } from '../api/types';
@@ -17,20 +17,21 @@ const sections = [
   { k: 'browsers', l: 'Signed-in browsers', i: Monitor, admin: false },
   { k: 'users', l: 'People', i: Users, admin: true },
   { k: 'groups', l: 'Device groups', i: FolderKey, admin: true },
-  { k: 'hub', l: 'Hub', i: Server, admin: true },
+  { k: 'hub', l: 'Hub', i: Server, admin: true }, // shown as "This device" with no Hub
   { k: 'about', l: 'About', i: Info, admin: false },
 ];
 
 export function SettingsPage({ section }: { section: string }) {
   useTitle('Settings');
   const admin = me.value?.role === 'owner' || me.value?.role === 'admin';
-  const list = sections.filter((s) => admin || !s.admin);
+  const peer = peerMode.value;
+  const list = sections.filter((s) => admin || !s.admin).map((s) => peer && s.k === 'hub' ? { ...s, l: 'This device' } : s);
   const wide = typeof innerWidth !== 'undefined' && innerWidth >= 768;
   const cur = section || (wide ? 'account' : '');
   const nav = (
     <nav class="card flush list" aria-label="Settings sections">
       {list.map((s) => <a class="item" href={href('/settings/' + s.k)} aria-current={cur === s.k ? 'page' : undefined} style={cur === s.k ? { background: 'var(--surface-2)' } : undefined}><s.i size={20} class="faint" /><span class="grow">{s.l}</span><ChevronRight size={18} class="faint" /></a>)}
-      <button class="item" onClick={signOut}><LogOut size={20} class="faint" /><span class="grow">Sign out</span></button>
+      {!peer && <button class="item" onClick={signOut}><LogOut size={20} class="faint" /><span class="grow">Sign out</span></button>}
     </nav>
   );
   return (
@@ -83,17 +84,20 @@ function Account() {
       <Setting title="Theme"><Seg<Theme> label="Theme" value={theme.value} onChange={(v) => { theme.value = v; }} options={[['system', 'Auto'], ['dark', 'Dark'], ['light', 'Light']]} /></Setting>
       <Setting title="Temperature"><Seg label="Temperature unit" value={unitF.value ? 'F' : 'C'} onChange={(v) => { unitF.value = v === 'F'; }} options={[['C', '°C'], ['F', '°F']]} /></Setting>
     </section>
-    <section class="card stack">
+    {peerMode.value ? <section class="card stack">
+      <h2 class="t3">Sign-in</h2>
+      <p class="caption">You sign in with your Tailscale account, so there's no Rouse password. Anyone who isn't signed in to your Tailscale can't open Rouse at all.</p>
+    </section> : <section class="card stack">
       <h2 class="t3">Password</h2>
       <form class="stack" onSubmit={(e) => { e.preventDefault(); save({ currentPassword: cur, newPassword: pw }, 'Password changed. Other browsers were signed out.', () => { setCur(''); setPw(''); }); }}>
         <TextField label="Current password" type="password" value={cur} onInput={setCur} autoComplete="current-password" />
         <TextField label="New password" type="password" value={pw} onInput={setPw} autoComplete="new-password" hint="At least 8 characters." />
         <div class="row end"><Button type="submit" loading={busy} disabled={!cur || pw.length < 8}>Change password</Button></div>
       </form>
-    </section>
+    </section>}
     <section class="card stack">
       <h2 class="t3">PIN</h2>
-      <p class="caption">{u.hasPin ? 'Your PIN is set.' : 'No PIN yet.'} The Hub can ask for it before remote control, terminal, files or power actions, so a borrowed phone can't do much.</p>
+      <p class="caption">{u.hasPin ? 'Your PIN is set.' : 'No PIN yet.'} Rouse can ask for it before remote control, terminal, files or power actions, so a borrowed phone can't do much.</p>
       <form class="row top" onSubmit={(e) => { e.preventDefault(); save({ pin }, pin ? 'PIN saved' : 'PIN removed', () => setPin('')); }}>
         <div class="grow"><TextField label={u.hasPin ? 'New PIN' : 'PIN'} type="password" inputMode="numeric" mono value={pin} onInput={(v) => setPin(v.replace(/\D/g, '').slice(0, 12))} hint="4 to 12 digits." autoComplete="off" /></div>
         <Button type="submit" style={{ marginTop: 25 }} disabled={pin.length < 4}>Save PIN</Button>
@@ -111,7 +115,7 @@ function Browsers() {
   const admin = me.value?.role === 'owner' || me.value?.role === 'admin';
   return (
     <section class="card flush">
-      <div style={{ padding: 16 }}><h2 class="t3">Signed-in browsers</h2><p class="caption">Sign out any browser you don't recognise. {admin ? 'You see everyone\'s, because you manage this Hub.' : ''}</p></div>
+      <div style={{ padding: 16 }}><h2 class="t3">Signed-in browsers</h2><p class="caption">Sign out any browser you don't recognise. {admin ? 'You see everyone\'s, because you manage this Rouse.' : ''}</p></div>
       <div class="list">{s.data.sessions.map((x) => (
         <div class="item">
           <Monitor size={20} class="faint" />
@@ -126,8 +130,8 @@ function Browsers() {
 
 const roleName = (r: Role) => ({ owner: 'Owner', admin: 'Admin', operator: 'Operator', viewer: 'Viewer' })[r];
 const roleDesc: Record<string, string> = {
-  admin: 'Everything, including people and Hub settings.',
-  operator: 'Wake, control and manage devices in their groups. No Hub settings.',
+  admin: 'Everything, including people and settings.',
+  operator: 'Wake, control and manage devices in their groups. No settings.',
   viewer: 'Can only see devices and their status.',
 };
 const inviteLink = (code: string) => `${location.origin}${location.pathname}#/invite/${code}`;
@@ -141,7 +145,7 @@ function People() {
   if (users.error) return <ErrorState error={users.error} onRetry={users.reload} />;
   return <>
     <section class="card flush">
-      <div class="row between" style={{ padding: 16 }}><div><h2 class="t3">People</h2><p class="caption">Each person signs in with their own username and password.</p></div><Button variant="primary" onClick={() => setAdd(true)}><Plus size={18} />Add person</Button></div>
+      <div class="row between" style={{ padding: 16 }}><div><h2 class="t3">People</h2><p class="caption">{peerMode.value ? 'Each person signs in with their own Tailscale account. Share your devices with them in Tailscale first, then add them here.' : 'Each person signs in with their own username and password.'}</p></div><Button variant="primary" onClick={() => setAdd(true)}><Plus size={18} />Add person</Button></div>
       {!users.data ? <div style={{ padding: 16 }}><Skeleton h={120} /></div> : <div class="list">{users.data.map((u) => (
         <button class="item" onClick={() => u.role !== 'owner' && u.id !== me.value?.id && setEdit(u)} disabled={u.role === 'owner' || u.id === me.value?.id}>
           <UserIcon size={20} class="faint" />
@@ -151,7 +155,7 @@ function People() {
         </button>
       ))}</div>}
     </section>
-    {add && <AddPerson groups={groups.data ?? []} close={() => setAdd(false)} done={(name, code) => { setAdd(false); users.reload(); setInvite({ name, code }); }} />}
+    {add && <AddPerson groups={groups.data ?? []} close={() => setAdd(false)} done={(name, code) => { setAdd(false); users.reload(); if (code) setInvite({ name, code }); else toast(`${name} can now open Rouse`); }} />}
     {invite && <Sheet title={`Send this link to ${invite.name}`} desc="It works once and expires in 7 days. They'll choose their own password." onClose={() => setInvite(null)} footer={<Button variant="primary" onClick={() => setInvite(null)}>Done</Button>}>
       <CodeBlock text={inviteLink(invite.code)} />
       <p class="caption mt2">They also need Tailscale on their device and access to your tailnet, so they can reach the Hub.</p>
@@ -166,14 +170,16 @@ function AddPerson({ groups, close, done }: { groups: Group[]; close: () => void
   const [role, setRole] = useState<Role>('operator');
   const [gs, setGs] = useState<Record<string, number>>(Object.fromEntries(groups.slice(0, 1).map((g) => [g.id, R.All & ~R.Manage])));
   const [busy, run] = useBusy();
+  const peer = peerMode.value;
   const save = () => run(async () => {
-    try { const r = await post<{ user: User; invite: string }>('/api/users', { username: username.trim(), display: display.trim() || username.trim(), role, groups: role === 'admin' ? {} : gs }); done(r.user.display || r.user.username, r.invite); }
+    try { const r = await post<{ user: User; invite?: string }>('/api/users', { username: username.trim(), display: display.trim() || (peer ? '' : username.trim()), role, groups: role === 'admin' ? {} : gs }); done(r.user.display || r.user.username, r.invite ?? ''); }
     catch (e) { errorToast(e); }
   });
   return (
-    <Sheet title="Add a person" wide onClose={close} footer={<><Button onClick={close}>Cancel</Button><Button variant="primary" loading={busy} disabled={username.trim().length < 2} onClick={save}><LinkIcon size={18} />Create invite link</Button></>}>
+    <Sheet title="Add a person" wide onClose={close} footer={<><Button onClick={close}>Cancel</Button><Button variant="primary" loading={busy} disabled={username.trim().length < 2} onClick={save}>{peer ? <><Plus size={18} />Add</> : <><LinkIcon size={18} />Create invite link</>}</Button></>}>
       <div class="stack">
-        <TextField label="Username" value={username} onInput={setUsername} autoCapitalize="none" hint="What they type to sign in." />
+        {peer ? <TextField label="Tailscale login" type="email" value={username} onInput={setUsername} autoCapitalize="none" placeholder="alex@gmail.com" hint="The account they use for Tailscale. Find it in the Tailscale admin console under Users." />
+          : <TextField label="Username" value={username} onInput={setUsername} autoCapitalize="none" hint="What they type to sign in." />}
         <TextField label="Display name" value={display} onInput={setDisplay} placeholder={username} />
         <RolePicker role={role} onChange={setRole} />
         {role !== 'admin' && <GroupRights groups={groups} value={gs} onChange={setGs} />}
@@ -220,7 +226,7 @@ function EditPerson({ u, groups, close, done, reinvited }: { u: User; groups: Gr
   if (confirm) return <Sheet title={`Remove ${u.display || u.username}?`} desc="They're signed out everywhere and can't sign in again. Their activity history stays." onClose={() => setConfirm(false)} footer={<><Button onClick={() => setConfirm(false)}>Cancel</Button><Button variant="danger" loading={busy} onClick={remove}>Remove {u.username}</Button></>} />;
   return (
     <Sheet title={u.display || u.username} desc={`@${u.username}`} wide onClose={close}
-      footer={<><Button variant="danger" onClick={() => setConfirm(true)}><Trash size={18} />Remove</Button><Button onClick={reinvite}><LinkIcon size={18} />New password link</Button><Button variant="primary" loading={busy} onClick={save}>Save</Button></>}>
+      footer={<><Button variant="danger" onClick={() => setConfirm(true)}><Trash size={18} />Remove</Button>{!peerMode.value && <Button onClick={reinvite}><LinkIcon size={18} />New password link</Button>}<Button variant="primary" loading={busy} onClick={save}>Save</Button></>}>
       <div class="stack">
         <RolePicker role={role} onChange={setRole} />
         {role !== 'admin' && <GroupRights groups={groups} value={gs} onChange={setGs} />}
@@ -294,11 +300,13 @@ function Hub() {
   const save = (p: Partial<Settings>) => run(async () => { try { const n = await patch<Settings>('/api/settings', p); setV(n); toast('Saved'); } catch (e) { errorToast(e); } });
   const pinFor = v.pinFor ?? [];
   const togglePin = (k: string, on: boolean) => save({ pinFor: on ? [...pinFor, k] : pinFor.filter((x) => x !== k) });
+  const peer = peerMode.value;
   return <>
     <section class="card stack">
-      <h2 class="t3">Hub</h2>
+      <h2 class="t3">{peer ? 'This device' : 'Hub'}</h2>
+      {peer && <p class="caption">There's no Hub: every device runs Rouse and you can open the dashboard on any of them. These settings apply to the Rouse on this device.</p>}
       <form class="row top" onSubmit={(e) => { e.preventDefault(); save({ name: v.name }); }}>
-        <div class="grow"><TextField label="Hub name" value={v.name} onInput={(name) => setV({ ...v, name })} /></div>
+        <div class="grow"><TextField label={peer ? 'Name' : 'Hub name'} value={v.name} onInput={(name) => setV({ ...v, name })} /></div>
         <Button type="submit" style={{ marginTop: 25 }}>Save</Button>
       </form>
       <form class="row top" onSubmit={(e) => { e.preventDefault(); save({ publicUrl: v.publicUrl }); }}>
@@ -309,7 +317,7 @@ function Hub() {
         <tr><td>Version</td><td>{info.data?.version ?? '…'}{upd.data?.latest && upd.data.latest !== upd.data.current.replace(/^v/, '') && <span class="badge warn" style={{ marginLeft: 8 }}>{upd.data.latest} available</span>}</td></tr>
         <tr><td>Connection</td><td>{info.data?.https ? 'HTTPS' : 'HTTP over Tailscale (encrypted by Tailscale)'}</td></tr>
       </tbody></table>
-      {upd.data?.latest && upd.data.latest !== upd.data.current.replace(/^v/, '') && <Banner title="An update is available">Update the Hub from its device: run <span class="mono">rouse update</span>, or install the new app on the Hub phone. Devices update from their Settings tab.</Banner>}
+      {upd.data?.latest && upd.data.latest !== upd.data.current.replace(/^v/, '') && <Banner title="An update is available">{peer ? <>Run <span class="mono">rouse update</span> on each computer, or install the new app on your phones.</> : <>Update the Hub from its device: run <span class="mono">rouse update</span>, or install the new app on the Hub phone. Devices update from their Settings tab.</>}</Banner>}
     </section>
     <section class="card">
       <h2 class="t3">Security</h2>
@@ -319,7 +327,7 @@ function Hub() {
     </section>
     <section class="card">
       <h2 class="t3">Data</h2>
-      <Field label="Keep charts for" hint="Older detailed data is removed to keep the Hub light.">{(id) => <select id={id} class="input" value={v.retentionDays} onChange={(e) => save({ retentionDays: Number((e.target as HTMLSelectElement).value) })}>{[7, 14, 30, 90].map((n) => <option value={n}>{n} days</option>)}</select>}</Field>
+      <Field label="Keep charts for" hint="Older detailed data is removed to keep Rouse light.">{(id) => <select id={id} class="input" value={v.retentionDays} onChange={(e) => save({ retentionDays: Number((e.target as HTMLSelectElement).value) })}>{[7, 14, 30, 90].map((n) => <option value={n}>{n} days</option>)}</select>}</Field>
       <Setting title="Check for updates" desc="Asks GitHub once every 6 hours for the latest version number. Nothing else is sent."><Switch label="Check for updates" checked={v.updateCheck} onChange={(updateCheck) => save({ updateCheck })} /></Setting>
       <div class="row mt2"><Button href={href('/activity')}>Export activity (CSV)</Button></div>
     </section>

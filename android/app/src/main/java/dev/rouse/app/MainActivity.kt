@@ -73,21 +73,26 @@ private enum class Screen { Welcome, Role, Checklist, Join, Pair, Home, Dashboar
 private fun App(prefs: Prefs, deepLink: MutableState<String?>) {
     val ctx = LocalContext.current
     var screen by remember { mutableStateOf(if (prefs.configured) Screen.Home else Screen.Welcome) }
-    var hub by remember { mutableStateOf(prefs.mode != "agent") }
+    // "peer" (no Hub, the default), "hub" (older setup) or "agent" (joins a Hub).
+    var mode by remember { mutableStateOf(prefs.mode.ifEmpty { "peer" }) }
     // A rouse://enroll link always goes to Join.
-    LaunchedEffect(deepLink.value) { if (deepLink.value?.startsWith("rouse://enroll") == true && !prefs.configured) { hub = false; screen = Screen.Join } }
+    LaunchedEffect(deepLink.value) { if (deepLink.value?.startsWith("rouse://enroll") == true && !prefs.configured) { mode = "agent"; screen = Screen.Join } }
     BackHandler(enabled = screen != Screen.Home && screen != Screen.Welcome) {
         screen = when (screen) { Screen.Role -> Screen.Welcome; Screen.Checklist, Screen.Join -> if (prefs.configured) Screen.Home else Screen.Role; else -> Screen.Home }
     }
     when (screen) {
         Screen.Welcome -> Welcome { screen = Screen.Role }
-        Screen.Role -> Role(onHub = { hub = true; screen = Screen.Checklist }, onAgent = { hub = false; screen = Screen.Checklist })
-        Screen.Checklist -> Checklist(hub, onDone = {
-            if (hub) {
-                prefs.mode = "hub"; prefs.configured = true
-                RouseService.start(ctx, "hub")
-                screen = Screen.Pair
-            } else screen = if (prefs.configured) Screen.Home else Screen.Join
+        Screen.Role -> Role { mode = it; screen = Screen.Checklist }
+        Screen.Checklist -> Checklist(mode == "hub", onDone = {
+            when {
+                prefs.configured -> screen = Screen.Home
+                mode == "agent" -> screen = Screen.Join
+                else -> {
+                    prefs.mode = mode; prefs.configured = true
+                    RouseService.start(ctx, mode)
+                    screen = if (mode == "hub") Screen.Pair else Screen.Home
+                }
+            }
         })
         Screen.Join -> Join(deepLink.value) { prefs.mode = "agent"; prefs.configured = true; screen = Screen.Home }
         Screen.Pair -> PairScreen { screen = Screen.Home }
@@ -118,17 +123,19 @@ private fun Welcome(next: () -> Unit) {
         Text("Rouse", style = MaterialTheme.typography.headlineMedium, color = Tokens.text1)
         Text("Wake, watch, and take control.", color = Tokens.text2)
         Spacer(Modifier.height(16.dp))
-        Text("Rouse turns this phone into the home base for all your devices, or lets you control it from your Hub.", color = Tokens.text2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text("See, wake and control your devices from this phone, and control this phone from them. Everything goes through your Tailscale account.", color = Tokens.text2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(40.dp))
         GradientButton("Get started", Modifier.fillMaxWidth(), onClick = next)
     }
 }
 
 @Composable
-private fun Role(onHub: () -> Unit, onAgent: () -> Unit) {
-    Page("What should this phone do?") {
-        RoleCard(Icons.Outlined.Home, "Make this the Hub", "Keep this phone plugged in at home. It wakes and watches your other devices and serves the dashboard.", recommended = true, onHub)
-        RoleCard(Icons.Outlined.Smartphone, "Control this phone from my Hub", "Join an existing Rouse Hub by scanning its code.", recommended = false, onAgent)
+private fun Role(pick: (String) -> Unit) {
+    Page("How do you use Rouse?") {
+        RoleCard(Icons.Outlined.Smartphone, "Use Rouse on this phone", "No Hub and no password. Your devices find each other through your Tailscale account. Nothing needs to stay on all the time.", recommended = true) { pick("peer") }
+        Text("Older setups", color = Tokens.text3, style = MaterialTheme.typography.bodyMedium)
+        RoleCard(Icons.Outlined.Home, "Make this phone a Hub", "Only if you already run Rouse with a Hub and passwords. The Hub must stay on.", recommended = false) { pick("hub") }
+        RoleCard(Icons.Outlined.QrCode, "Join a Rouse Hub", "Scan the code from a Hub's \"Add device\" page.", recommended = false) { pick("agent") }
     }
 }
 
@@ -302,17 +309,18 @@ private fun Home(prefs: Prefs, go: (Screen) -> Unit) {
     var st by remember { mutableStateOf(JSONObject()) }
     LaunchedEffect(Unit) { while (true) { st = withContext(Dispatchers.IO) { status() }; delay(2000) } }
     val isHub = prefs.mode == "hub"
+    val isPeer = prefs.mode == "peer"
     val ts = tailscaleIP()
     Page {
         Card {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(12.dp).background(if (link == "online" || (isHub && st.optBoolean("running"))) Tokens.gradient else androidx.compose.ui.graphics.Brush.linearGradient(listOf(Tokens.text3, Tokens.text3)), CircleShape))
+                Box(Modifier.size(12.dp).background(if (link == "online" || ((isHub || isPeer) && st.optBoolean("running"))) Tokens.gradient else androidx.compose.ui.graphics.Brush.linearGradient(listOf(Tokens.text3, Tokens.text3)), CircleShape))
                 Spacer(Modifier.width(12.dp))
-                Text(if (isHub) "Rouse Hub is running" else when (link) { "online" -> "Connected to your Hub"; "blocked" -> "Disconnected by your Hub"; "stopped" -> "Rouse is stopped"; else -> "Connecting to your Hub…" },
+                Text(if (isPeer) (if (st.optBoolean("running")) "Rouse is running" else "Rouse is starting…") else if (isHub) "Rouse Hub is running" else when (link) { "online" -> "Connected to your Hub"; "blocked" -> "Disconnected by your Hub"; "stopped" -> "Rouse is stopped"; else -> "Connecting to your Hub…" },
                     style = MaterialTheme.typography.titleLarge, color = Tokens.text1)
             }
             Spacer(Modifier.height(8.dp))
-            if (isHub) Text("Connected devices: ${st.optInt("devices")}", color = Tokens.text2)
+            if (isHub || isPeer) Text((if (isPeer) "Devices found: " else "Connected devices: ") + st.optInt("devices"), color = Tokens.text2)
             Text(ts?.let { "Reachable at ${Build.MODEL} ($it)" } ?: "Tailscale is off, so other devices can't reach this phone.", color = if (ts == null) Tokens.waking else Tokens.text2)
             if (link.startsWith("error")) Text(link.removePrefix("error: "), color = Tokens.danger)
         }
@@ -324,7 +332,7 @@ private fun Home(prefs: Prefs, go: (Screen) -> Unit) {
         }
         Card {
             if (isHub && st.optString("setupCode").isNotEmpty()) HomeRow(Icons.Outlined.QrCode, "Create your account", "Scan to set up the owner account") { go(Screen.Pair) }
-            if (isHub) HomeRow(Icons.Outlined.Dashboard, "Open dashboard", "All your devices, right here") { go(Screen.Dashboard) }
+            if (isHub || isPeer) HomeRow(Icons.Outlined.Dashboard, "Open dashboard", "All your devices, right here") { go(Screen.Dashboard) }
             HomeRow(Icons.Outlined.Shield, "Privacy & control", "Allow control, ask first, pause") { go(Screen.Privacy) }
             HomeRow(Icons.Outlined.Checklist, "Checklist", "Battery, Wi-Fi, Tailscale and permissions") { go(Screen.Checklist) }
             HomeRow(Icons.Outlined.Info, "About", "Rouse ${st.optString("version")} · MIT licence") {

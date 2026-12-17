@@ -6,7 +6,7 @@ Wake-on-LAN lets Rouse turn on a PC that's **off or asleep**. It needs three thi
 2. ✅ Wake-on-LAN is on in the **BIOS/UEFI**
 3. ✅ Wake-on-LAN is on in **Windows** (or Linux)
 
-You also need **at least one other Rouse device that stays on at home**: your Hub, or any other device on the same network.
+When you tap **Wake**, Rouse asks **any of your devices that is on at home** to send the wake-up signal (a laptop, a phone on the home Wi-Fi, a Pi). Nothing has to be on all the time; if nothing is on right then, see [below](#when-nothing-else-is-on-at-home).
 
 Do these steps **at home**, then test before you rely on it.
 
@@ -86,3 +86,14 @@ How to find a MAC address:
 - **Linux:** `ip link` → the `link/ether` value.
 - **Mac:** System Settings → Network → Ethernet → Details → Hardware.
 - **NAS / router:** usually on its status or network page.
+
+## When nothing else is on at home
+
+Wake-on-LAN has to come from inside your home network, so if every device is off or away, Rouse has no one to ask. Options that don't need an always-on device:
+
+- **Your router.** Many routers can send Wake-on-LAN from their app or web page (ASUS, FRITZ!Box, TP-Link Deco/Omada, OpenWrt, UniFi, MikroTik and others). Use it from the router's own phone app, which works from away.
+- **A smart plug** (any with an app). In the BIOS set **Restore on AC Power Loss → Power On**. Shut the PC down normally; to start it, turn the plug off and on again from the plug's app. The PC boots as if after a power cut. Only do this after a proper shutdown.
+- **Leave it asleep instead of off.** Sleep uses about 1–3 W. A sleeping PC with Wake-on-LAN still needs a wake-up signal, so this helps only with one of the options above or a device at home.
+
+Once the PC is on, it shows up in Rouse within about 20 seconds.
+

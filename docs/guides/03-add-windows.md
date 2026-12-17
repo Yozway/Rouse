@@ -8,7 +8,7 @@ Time: about 3 minutes. Works on Windows 10 and 11.
 
 ## Easiest: a setup file (no PowerShell)
 
-If your Hub is a Windows PC, the dashboard can make a double-click installer. Good for setting up someone else's PC.
+Download **[Rouse-Setup.exe](https://github.com/Yozway/Rouse/releases/latest/download/Rouse-Setup.exe)** on the PC and double-click it. (With the older Hub setup, the dashboard's **Add device → Windows → Download setup file** makes one that joins your Hub.)
 
 1. On your dashboard: **＋ Add device → Windows → Download setup file**. You get `Rouse-Setup.exe`.
 2. Copy or send it to the PC you're adding (USB stick, chat, email).

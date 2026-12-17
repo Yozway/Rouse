@@ -1,8 +1,13 @@
 # Rouse installer for Windows 10/11. Run in PowerShell as administrator.
 #
-#   Join a Hub:        & ([scriptblock]::Create((irm https://github.com/Yozway/Rouse/releases/latest/download/install.ps1))) -Hub http://old-phone:8765 -Code ABCD-EFGH-JK
-#   Make this the Hub: & ([scriptblock]::Create((irm …/install.ps1))) -AsHub
-#   Remove:            & ([scriptblock]::Create((irm …/install.ps1))) -Uninstall
+#   Install (no Hub, sign in with Tailscale):
+#                      & ([scriptblock]::Create((irm https://github.com/Yozway/Rouse/releases/latest/download/install.ps1)))
+#   Join a Hub:        & ([scriptblock]::Create((irm .../install.ps1))) -Hub http://old-phone:8765 -Code ABCD-EFGH-JK
+#   Make this the Hub: & ([scriptblock]::Create((irm .../install.ps1))) -AsHub
+#   Remove:            & ([scriptblock]::Create((irm .../install.ps1))) -Uninstall
+#
+# Output is plain ASCII: Windows PowerShell 5.1 garbles other characters
+# when the script is downloaded with irm.
 param(
     [string]$Hub = "",
     [string]$Code = "",
@@ -16,12 +21,12 @@ $Repo = "Yozway/Rouse"
 $Dir = Join-Path $env:ProgramFiles "Rouse"
 $Exe = Join-Path $Dir "rouse.exe"
 
-function Say($m) { Write-Host "› $m" -ForegroundColor Yellow }
-function Ok($m) { Write-Host "✓ $m" -ForegroundColor Green }
-function Die($m) { Write-Host "✗ $m" -ForegroundColor Red; exit 1 }
+function Say($m) { Write-Host "> $m" -ForegroundColor Yellow }
+function Ok($m) { Write-Host "OK $m" -ForegroundColor Green }
+function Die($m) { Write-Host "X $m" -ForegroundColor Red; exit 1 }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $admin) { Die "Open PowerShell as administrator (right-click Start → Terminal (Admin)) and run the command again." }
+if (-not $admin) { Die "Open PowerShell as administrator (right-click Start -> Terminal (Admin)) and run the command again." }
 
 if ($Uninstall) {
     if (Test-Path $Exe) { & $Exe service uninstall }
@@ -37,7 +42,7 @@ $base = if ($Version -eq "latest") { "https://github.com/$Repo/releases/latest/d
 $tmp = Join-Path $env:TEMP ("rouse-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
-    Say "Downloading Rouse for Windows ($arch)…"
+    Say "Downloading Rouse for Windows ($arch)..."
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Invoke-WebRequest "$base/$asset" -OutFile "$tmp\rouse.exe" -UseBasicParsing
     Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile "$tmp\SHA256SUMS.txt" -UseBasicParsing
@@ -70,15 +75,22 @@ try {
         & $Exe service install
     } elseif ($AsHub) {
         & $Exe service install --hub
-        Start-Sleep 2
-        & $Exe setup-code
+        Start-Sleep 3
+        # rouse.exe is a windowed program, so read the code from its file.
+        $codeFile = Join-Path $env:ProgramData "Rouse\setup-code"
+        if (Test-Path $codeFile) { Ok ("Setup code: " + (Get-Content $codeFile -Raw).Trim() + "  (open http://localhost:8765 to create the owner account)") }
     } else {
-        Say "Installed, but not joined to a Hub yet. Use the command from `"Add device`" in your dashboard."
+        & $Exe service install --peer
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        if (-not (Test-Path (Join-Path $env:ProgramFiles "Tailscale\tailscale.exe"))) {
+            Say "Install Tailscale (tailscale.com/download) and sign in, so your other devices can reach this PC."
+        }
+        Ok "Open http://localhost:8765 here, or this PC's Tailscale name with :8765 from your other devices. Rouse signs you in with Tailscale."
     }
     if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
         Say "Tip: install ffmpeg (winget install Gyan.FFmpeg) for smoother remote desktop (H.264)."
     }
-    Say "For Wake-on-LAN: turn off Fast Startup (Control Panel → Power Options → Choose what the power buttons do)."
+    Say "For Wake-on-LAN: turn off Fast Startup (Control Panel -> Power Options -> Choose what the power buttons do)."
     Ok "Done. This PC shows up in your dashboard in a few seconds."
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
