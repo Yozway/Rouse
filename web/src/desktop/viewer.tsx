@@ -1,6 +1,6 @@
 // Remote desktop viewer (03 §6.6). Full-screen stage, floating toolbar, phone trackpad/touch modes.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { X, Monitor, Gauge, Keyboard, Maximize, Minimize, Clipboard, ChartLine, Command, MousePointer2, Hand, ArrowLeft, Circle, Square, RotateCcw, Lock, Check, Mic, Send } from 'lucide-preact';
+import { X, Monitor, Gauge, Keyboard, Maximize, Minimize, Clipboard, ChartLine, Command, MousePointer2, Hand, ArrowLeft, Circle, Square, RotateCcw, Lock, Check, Mic, Send, ChevronDown, ChevronUp, PanelTop, PanelBottom } from 'lucide-preact';
 import type { Device, Monitor as Mon } from '../api/types';
 import { R, has } from '../api/types';
 import { openWS } from '../lib/session';
@@ -33,6 +33,7 @@ export function Viewer({ d }: { d: Device }) {
   const [stats, setStats] = useState({ fps: 0, kbps: 0, rtt: 0 });
   const [showStats, setShowStats] = useState(false);
   const [bar, setBar] = useState(true);
+  const [dock, setDock] = useState<'top' | 'bottom'>(localStorage.getItem('rouse.dock') === 'bottom' ? 'bottom' : 'top');
   const [full, setFull] = useState(false);
   const [mode, setMode] = useState<'trackpad' | 'touch'>(d.platform === 'android' ? 'touch' : 'trackpad');
   const [readOnly, setReadOnly] = useState(!has(d.rights, R.Control));
@@ -122,13 +123,24 @@ export function Viewer({ d }: { d: Device }) {
     return () => ro.disconnect();
   }, []);
 
-  // Toolbar auto-hide after 2 s idle; revealed near the top edge.
+  // Toolbar: shown for 2 s at start, then tucked into a small handle. Only the handle reveals it, so the
+  // remote's own top edge (browser tabs, title bars) stays clickable. It hides again after the pointer leaves.
+  const barT = useRef(0);
+  const tb = useRef<HTMLDivElement>(null);
+  const hideBarSoon = (ms = 1200) => {
+    clearTimeout(barT.current);
+    barT.current = window.setTimeout(() => {
+      if (tb.current?.querySelector('[aria-expanded="true"]')) return hideBarSoon(); // a menu is open
+      setBar(false);
+    }, ms);
+  };
+  const showBar = () => { clearTimeout(barT.current); setBar(true); };
+  // From the handle: hides again unless the pointer moves onto the bar (which cancels this).
+  const peekBar = () => { setBar(true); hideBarSoon(2500); };
   useEffect(() => {
     if (phase !== 'live' || touch) return;
-    let t = window.setTimeout(() => setBar(false), 2000);
-    const mv = (e: PointerEvent) => { if (e.clientY < 64) { setBar(true); clearTimeout(t); t = window.setTimeout(() => setBar(false), 2000); } };
-    window.addEventListener('pointermove', mv);
-    return () => { clearTimeout(t); window.removeEventListener('pointermove', mv); };
+    setBar(true); hideBarSoon(2000);
+    return () => clearTimeout(barT.current);
   }, [phase]);
 
   // Full screen state.
@@ -315,18 +327,29 @@ export function Viewer({ d }: { d: Device }) {
           </div>
         )}
         {phase === 'live' && !touch && (
-          <div class={`toolbar ${bar ? '' : 'hidden'}`} role="toolbar" aria-label="Remote control" onPointerEnter={() => setBar(true)}>
-            {mons.length > 1 && <Menu label={`Screen: ${mons[mon]?.name || mon + 1}`} icon={<><Monitor size={20} /><span class="monnum">{mon < mons.length && mons[mon]?.name === 'All screens' ? 'All' : mon + 1}</span></>}>{mons.map((m, i) => <button role="menuitem" onClick={() => pickScreen(i)}>{i === mon && <Check size={16} />}{m.name || `Screen ${i + 1}`} · {m.w}×{m.h}</button>)}</Menu>}
-            <Menu label="Quality" icon={<Gauge size={20} />}>{qualities.map(([k, l]) => <button role="menuitem" onClick={() => { setQuality(k); localStorage.setItem('rouse.quality', k); send({ t: 'quality', quality: k }); }}>{quality === k && <Check size={16} />}{l}</button>)}</Menu>
+          <>
+          <div class={`tb-handle ${dock} ${bar ? 'hidden' : ''}`} role="button" tabIndex={0} aria-label="Show remote control toolbar" title="Show toolbar"
+            onPointerEnter={peekBar} onClick={peekBar} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showBar(); tb.current?.querySelector<HTMLElement>('button')?.focus(); } }}>
+            {dock === 'top' ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          </div>
+          <div ref={tb} class={`toolbar ${dock} ${bar ? '' : 'hidden'}`} role="toolbar" aria-label="Remote control" onPointerEnter={showBar} onPointerLeave={() => hideBarSoon()}
+            onFocusOut={(e) => { if (!tb.current?.contains(e.relatedTarget as Node)) hideBarSoon(); }}>
+            {mons.length > 1 && <Menu label={`Screen: ${mons[mon]?.name || mon + 1}`} up={dock === 'bottom'} icon={<><Monitor size={20} /><span class="monnum">{mon < mons.length && mons[mon]?.name === 'All screens' ? 'All' : mon + 1}</span></>}>{mons.map((m, i) => <button role="menuitem" onClick={() => pickScreen(i)}>{i === mon && <Check size={16} />}{m.name || `Screen ${i + 1}`} · {m.w}×{m.h}</button>)}</Menu>}
+            <Menu label="Quality" up={dock === 'bottom'} icon={<Gauge size={20} />}>{qualities.map(([k, l]) => <button role="menuitem" onClick={() => { setQuality(k); localStorage.setItem('rouse.quality', k); send({ t: 'quality', quality: k }); }}>{quality === k && <Check size={16} />}{l}</button>)}</Menu>
             {!readOnly && !android && d.platform === 'windows' && <Button variant="icon" aria-label="Send Ctrl+Alt+Del" title="Ctrl+Alt+Del" onClick={() => send({ t: 'cad' })}><Command size={20} /></Button>}
             {!readOnly && <Button variant="icon" aria-label="Dictate" title="Dictate or type text to send" onClick={() => setDictate(true)}><Mic size={20} /></Button>}
             {!readOnly && <Button variant="icon" aria-label="Send my clipboard" title={remoteClip ? 'Clipboard synced' : 'Send clipboard'} onClick={sendClip}><Clipboard size={20} /></Button>}
             {!readOnly && <Button variant="icon" aria-label={kbLocked ? 'System keys captured' : 'Capture system keys'} title="Keyboard lock" aria-pressed={kbLocked} onClick={lockKeys}><Lock size={20} /></Button>}
             <Button variant="icon" aria-label="Show stats" aria-pressed={showStats} onClick={() => setShowStats(!showStats)}><ChartLine size={20} /></Button>
             <Button variant="icon" aria-label={full ? 'Exit full screen' : 'Full screen'} onClick={toggleFull}>{full ? <Minimize size={20} /> : <Maximize size={20} />}</Button>
+            <Button variant="icon" aria-label={dock === 'top' ? 'Move toolbar to bottom' : 'Move toolbar to top'} title={dock === 'top' ? 'Move toolbar to bottom' : 'Move toolbar to top'}
+              onClick={() => { const nd = dock === 'top' ? 'bottom' : 'top'; setDock(nd); localStorage.setItem('rouse.dock', nd); }}>
+              {dock === 'top' ? <PanelBottom size={20} /> : <PanelTop size={20} />}
+            </Button>
             <span class="sep" />
             <Button variant="danger" size="s" onClick={end}><X size={16} />End</Button>
           </div>
+          </>
         )}
         {phase === 'live' && touch && !android && !readOnly && <ScrollStrip onScroll={(dy) => send({ t: 'wh', dx: 0, dy })} />}
         {phase === 'live' && touch && zoom.s > 1 && <Button size="s" style={{ position: 'absolute', top: 12, right: 12, zIndex: 5 }} onClick={() => setZoom({ s: 1, x: 0, y: 0 })}>Reset zoom</Button>}

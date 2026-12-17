@@ -407,6 +407,13 @@ textarea.input { padding: var(--s3); min-height: 120px; resize: vertical; line-h
 .stage .steps .ok { color: #34D399; }
 .toolbar { position: absolute; z-index: 5; left: 50%; top: var(--s3); transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--r-md); background: rgb(18 21 28 / .92); border: 1px solid #262B36; box-shadow: var(--shadow-pop); transition: opacity var(--dur-base), transform var(--dur-base) var(--ease-out); }
 .toolbar.hidden { opacity: 0; transform: translate(-50%, -120%); pointer-events: none; }
+.toolbar.bottom { top: auto; bottom: var(--s3); }
+.toolbar.bottom.hidden { transform: translate(-50%, 120%); }
+/* Small tab the hidden toolbar tucks into; only it reveals the bar, so the remote's top edge stays clickable. */
+.tb-handle { position: absolute; z-index: 5; left: 50%; top: 0; transform: translateX(-50%); width: 44px; height: 12px; display: flex; align-items: center; justify-content: center; border-radius: 0 0 6px 6px; background: rgb(18 21 28 / .7); border: 1px solid #262B36; border-top: 0; color: #A3AAB8; cursor: pointer; opacity: .55; transition: opacity var(--dur-base); }
+.tb-handle:hover, .tb-handle:focus-visible { opacity: 1; }
+.tb-handle.bottom { top: auto; bottom: 0; border-radius: 6px 6px 0 0; border-top: 1px solid #262B36; border-bottom: 0; }
+.tb-handle.hidden { opacity: 0; pointer-events: none; }
 .toolbar .btn.icon { color: #A3AAB8; } .toolbar .btn.icon:hover { background: #232834; color: #EEF0F4; }
 .toolbar .sep { width: 1px; height: 24px; background: #262B36; margin: 0 4px; }
 .toolbar .menu, .mbar .menu { background: #1A1E27; border-color: #262B36; color: #EEF0F4; }
