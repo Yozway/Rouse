@@ -190,7 +190,16 @@ func run(ctx context.Context, mode string, f runFlags) error {
 		_ = serviceControl("uninstall")
 		os.Exit(0)
 	}
-	agent.RestartHook = func() { _ = serviceControl("restart"); os.Exit(0) }
+	// After a self-update, exit with an error so the service manager starts the new binary:
+	// Windows recovery (restart after 5 s), systemd Restart=always and launchd KeepAlive all do.
+	// Asking our own service to restart doesn't work on Windows: the stop half ends this process
+	// before the start half is sent, and a clean stop doesn't trigger recovery, so Rouse stayed
+	// stopped after every update.
+	agent.RestartHook = func() {
+		log.Printf("Updated; exiting so the service manager starts the new version")
+		time.Sleep(500 * time.Millisecond) // let the update's reply reach the dashboard
+		os.Exit(3)
+	}
 	setupPlatformHooks(a)
 
 	mux := http.NewServeMux()
