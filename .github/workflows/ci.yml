@@ -4,6 +4,10 @@ on:
   push:
     branches: [main, v1-build]
   pull_request:
+  # Full macOS tests run weekly and on demand (see the go-macos job), not on every push.
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,7 +44,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS has its own job below: hosted macOS runners are often unavailable, which used to
+        # leave every push marked failed.
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +69,31 @@ jobs:
           GOOS=linux   GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -o /dev/null ./cmd/rouse
           GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/rouse
           GOOS=android GOARCH=arm64 CGO_ENABLED=0 go vet ./mobile
+      - name: macOS compile check (no Mac needed; cgo screen capture is covered by go-macos and the release build)
+        if: runner.os == 'Linux'
+        run: |
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go vet ./...
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/rouse
+          GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/rouse
+
+  go-macos:
+    name: Go tests (macos-latest)
+    # Weekly and on demand only (Actions → CI → Run workflow).
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: web
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
 
   android:
     name: Android app
