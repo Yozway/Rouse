@@ -145,6 +145,8 @@ jobs:
           ROUSE_RELEASE_KEY: ${{ secrets.ROUSE_RELEASE_KEY }}
         run: |
           cp scripts/install.sh scripts/install.ps1 dist/
+          # Double-click installer for Windows (same program; it installs itself when opened from Explorer).
+          cp dist/rouse-windows-amd64.exe dist/Rouse-Setup.exe
           cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
           if [ -n "$ROUSE_RELEASE_KEY" ]; then go run ../tools/signsums SHA256SUMS.txt; fi
       - uses: actions/attest-build-provenance@v2

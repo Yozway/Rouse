@@ -188,6 +188,16 @@ func (h *Hub) apiBlockDevice(w http.ResponseWriter, r *http.Request) {
 	cur.Blocked = in.Blocked
 	_ = h.st.SaveDevice(cur)
 	h.mu.Unlock()
+	if d.PeerURL != "" {
+		if in.Blocked {
+			h.forgetPeer(d.ID)
+			h.signOutFrom(d)
+			h.setOnline(d.ID, false)
+		}
+		if ctxOf(r).IP != "" && !h.calledByPeer(r) {
+			h.blockPeerEverywhere(d.ID, in.Blocked)
+		}
+	}
 	if in.Blocked {
 		if a := h.agent(d.ID); a != nil {
 			a.send("revoke", "", proto.Revoke{All: true})
@@ -219,6 +229,9 @@ func (h *Hub) apiDeleteDevice(w http.ResponseWriter, r *http.Request) {
 	if a := h.agent(d.ID); a != nil {
 		a.send("revoke", "", proto.Revoke{All: true})
 		a.send("removed", "", nil)
+	}
+	if d.PeerURL != "" {
+		h.forgetPeer(d.ID)
 	}
 	if err := h.st.DeleteDevice(d.ID); err != nil {
 		writeErr(w, err)

@@ -2,15 +2,15 @@ import { useEffect, useState } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
 import { Bell, Activity as ActivityIcon, Settings as SettingsIcon, MonitorSmartphone, Zap } from 'lucide-preact';
 import { route, go, href } from './lib/router';
-import { token, setToken, setSignedOutHandler, get } from './api/client';
+import { token, setToken, setSignedOutHandler, get, post, ApiError, browserName, peerMode } from './api/client';
 import { startLive, stopLive, link, loaded, deviceList, me } from './api/live';
 import { Toasts, Logo, Spinner } from './ui/kit';
 import { PinSheet } from './ui/pin';
-import type { Info } from './api/types';
+import type { Info, AuthResp } from './api/types';
 import { DevicesPage } from './pages/devices';
 import { DevicePage } from './pages/device';
 import { SetupPage, LoginPage, InvitePage } from './pages/auth';
-import { HubDown } from './pages/hubdown';
+import { HubDown, TailscaleBlocked } from './pages/hubdown';
 import { StatusDot } from './ui/status';
 
 const AddDevice = lazy(() => import('./pages/add').then((m) => m.AddDevicePage));
@@ -31,11 +31,16 @@ const nav = [
 export function App() {
   const [info, setInfo] = useState<Info | null>(null);
   const [infoErr, setInfoErr] = useState(false);
+  const [tsErr, setTsErr] = useState<ApiError | null>(null);
   const r = route.value;
   const publicRoute = ['setup', 'login', 'invite'].includes(r.parts[0] ?? '');
 
   useEffect(() => {
-    setSignedOutHandler(() => { setToken(''); stopLive(); if (!['setup', 'login', 'invite'].includes(route.value.parts[0] ?? '')) go('/login', true); });
+    setSignedOutHandler(() => {
+      setToken(''); stopLive();
+      // With no Hub, Tailscale signs us straight back in (see below).
+      if (!(window as any).__rousePeer && !['setup', 'login', 'invite'].includes(route.value.parts[0] ?? '')) go('/login', true);
+    });
   }, []);
   // (Re)load Hub info at start and whenever the sign-in changes (setup flips needsSetup).
   useEffect(() => {
@@ -53,8 +58,26 @@ export function App() {
     }
   }, []);
 
+  // No Hub: you are whoever your Tailscale account says.
+  const tsLogin = () => {
+    setTsErr(null);
+    post<AuthResp>('/api/tailscale-login', { browserName: browserName() })
+      .then((a) => setToken(a.token))
+      .catch((e) => setTsErr(e instanceof ApiError ? e : new ApiError('network', "Couldn't reach Rouse on this device.")));
+  };
+  useEffect(() => {
+    (window as any).__rousePeer = !!info?.peer;
+    peerMode.value = !!info?.peer;
+    if (info?.peer && !token.value && !tsErr) tsLogin();
+  }, [info, token.value]);
+
   useEffect(() => {
     if (!info) return;
+    if (info.peer) {
+      if (publicRoute) go('/', true);
+      if (token.value) startLive();
+      return;
+    }
     if (info.needsSetup && !token.value && r.parts[0] !== 'setup') { go('/setup', true); return; }
     if (!token.value && !publicRoute) { go('/login', true); return; }
     if (token.value && !publicRoute) startLive();
@@ -64,6 +87,7 @@ export function App() {
   if (r.parts[0] === 'login') return <><LoginPage info={info} /><Toasts /></>;
   if (r.parts[0] === 'invite') return <><InvitePage code={r.parts[1] ?? ''} /><Toasts /></>;
   if (!info) return infoErr ? <HubDown /> : <Boot />;
+  if (info.peer && !token.value) return tsErr ? <><TailscaleBlocked err={tsErr} retry={tsLogin} /><Toasts /></> : <Boot />;
   if (link.value === 'down' && !loaded.value) return <HubDown />;
   if (!loaded.value) return <Boot />;
 

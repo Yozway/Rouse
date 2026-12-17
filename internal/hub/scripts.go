@@ -149,7 +149,7 @@ func (h *Hub) executeRun(run *store.ScriptRun, targets []store.Device, shell, bo
 		go func(d store.Device) {
 			defer wg.Done()
 			a := h.agent(d.ID)
-			if a == nil {
+			if a == nil && !(d.PeerURL != "" && h.online(d.ID)) {
 				update(d.ID, func(r *store.RunResult) { r.State, r.Error = "offline", "Device is offline" })
 				return
 			}
@@ -162,7 +162,13 @@ func (h *Hub) executeRun(run *store.ScriptRun, targets []store.Device, shell, bo
 				}
 			}
 			update(d.ID, func(r *store.RunResult) { r.State = "running" })
-			res, err := a.call(proto.Command{Action: "exec", Shell: sh, Script: body, Timeout: timeout, User: run.UserName}, time.Duration(timeout+45)*time.Second)
+			var res proto.Result
+			var err error
+			if a != nil {
+				res, err = a.call(proto.Command{Action: "exec", Shell: sh, Script: body, Timeout: timeout, User: run.UserName}, time.Duration(timeout+45)*time.Second)
+			} else {
+				res.Output, res.Code, res.Error, err = h.peerExec(&d, sh, body, timeout, run.UserName)
+			}
 			update(d.ID, func(r *store.RunResult) {
 				if err != nil {
 					r.State, r.Error = "error", err.Error()
@@ -336,7 +342,7 @@ func (h *Hub) runSchedule(s *store.Schedule) {
 		var err error
 		switch s.Action {
 		case "wake":
-			if h.agent(id) == nil {
+			if !h.online(id) {
 				_, _, err = h.wake(&cp)
 			}
 		case "script":
@@ -350,6 +356,10 @@ func (h *Hub) runSchedule(s *store.Schedule) {
 			h.executeRun(run, []store.Device{cp}, sc.Shell, sc.Body, 300)
 		default:
 			a := h.agent(id)
+			if a == nil && cp.PeerURL != "" && h.online(id) {
+				err = h.peerDo(cp.PeerURL, "POST", "/api/devices/"+id+"/power", map[string]string{"op": s.Action}, nil)
+				break
+			}
 			if a == nil {
 				err = errOffline
 				break

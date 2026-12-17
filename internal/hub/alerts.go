@@ -32,6 +32,9 @@ func (h *Hub) ensureBuiltinRules() {
 		{Name: "Device went to sleep", Metric: "asleep", Op: "=", Threshold: 1, Enabled: false, Builtin: "asleep"},
 	}
 	for _, r := range def {
+		if r.Builtin == "offline" && h.opt.PeerMode {
+			r.Enabled = false // with no Hub, devices are off on purpose most of the time
+		}
 		if !have[r.Builtin] {
 			r.ID = secure.RandomID()
 			r.Devices = json.RawMessage(`"all"`)
@@ -211,7 +214,7 @@ func (e *alertEngine) loop() {
 				continue
 			}
 			for _, d := range devs {
-				if !ruleApplies(r, d.id) || d.wakeOnly {
+				if !ruleApplies(r, d.id) || d.wakeOnly || !e.h.alertsAbout(d.id) {
 					continue
 				}
 				// Sleeping on purpose isn't "offline".

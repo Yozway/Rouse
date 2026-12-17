@@ -37,21 +37,22 @@ Rouse is a free, open-source, self-hosted control center for **your own** comput
 ## How it works
 
 ```
-   Your phone / laptop (anywhere) ──▶  Rouse Hub at home  ──▶  all your devices
-             any browser               (old phone, Pi, or       (Rouse installed)
-                                        always-on PC)
+   Your phone / laptop (anywhere)  ──▶  any of your devices running Rouse  ──▶  all the others
+        browser or Rouse app             (whichever one is on)                (found via Tailscale)
 ```
 
-- Install **Rouse** on every device you want to control.
-- Pick one always-on device to be the **Hub**. An old Android phone on a charger is perfect.
-- Open the dashboard in any browser and add it to your home screen.
+- Install **Tailscale** and **Rouse** on every device, all signed in to **the same Tailscale account**.
+- There is **no Hub** and **no Rouse password**. Your Tailscale account is your sign-in, and the devices find each other on their own.
+- Open the dashboard on any device that's on: the Rouse app on Android, or `http://<device-name>:8765` in a browser. You see all of them.
+- **Nothing has to stay on.** To wake a PC that's off, Rouse asks any of your devices that happens to be on at home to send the wake-up signal. If none is, see [other ways to wake it](docs/guides/07-wake-on-lan.md#when-nothing-else-is-on-at-home).
 
 ## What works where
 
 | | Windows | Linux / Pi | macOS | Android | iPhone / iPad |
 |---|:-:|:-:|:-:|:-:|:-:|
 | Use the dashboard | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Be the Hub | ✅ | ✅ | ✅ | ✅ | — |
+| Serve the dashboard | ✅ | ✅ | ✅ | ✅ | — |
+| Wake other devices | ✅ | ✅ | ✅ | ✅ | — |
 | Wake from off | ✅ | ✅ | sleep only | — | — |
 | Monitor | ✅ | ✅ | ✅ | ✅ | — |
 | Remote desktop | ✅ | ✅ | ✅* | ✅* | — |
@@ -66,36 +67,38 @@ All files are on the [latest release](https://github.com/Yozway/Rouse/releases/l
 
 | Your device | What to do |
 |---|---|
-| 📱 **Android phone** (Hub, or a phone you want to control) | Download **[rouse-android.apk](https://github.com/Yozway/Rouse/releases/latest/download/rouse-android.apk)** on the phone and install it |
-| 🪟 **Windows PC / laptop** (almost all PCs) | Don't download anything by hand: in the dashboard tap **Add device → Windows** and paste the command into PowerShell (admin). It picks the right file. Manual: [rouse-windows-amd64.exe](https://github.com/Yozway/Rouse/releases/latest/download/rouse-windows-amd64.exe) |
-| 🪟 Windows on ARM (Surface Pro X, Snapdragon laptops) | Same command. Manual: [rouse-windows-arm64.exe](https://github.com/Yozway/Rouse/releases/latest/download/rouse-windows-arm64.exe) |
-| 🐧 **Linux PC** | **Add device → Linux** and paste the command in a terminal. Manual: [rouse-linux-amd64](https://github.com/Yozway/Rouse/releases/latest/download/rouse-linux-amd64) |
+| 📱 **Android phone** | Download **[rouse-android.apk](https://github.com/Yozway/Rouse/releases/latest/download/rouse-android.apk)** on the phone and install it |
+| 🪟 **Windows PC / laptop** (almost all PCs) | Download **[Rouse-Setup.exe](https://github.com/Yozway/Rouse/releases/latest/download/Rouse-Setup.exe)** and double-click it. Or paste `irm https://github.com/Yozway/Rouse/releases/latest/download/install.ps1 \| iex` into PowerShell (admin). Manual: [rouse-windows-amd64.exe](https://github.com/Yozway/Rouse/releases/latest/download/rouse-windows-amd64.exe) |
+| 🪟 Windows on ARM (Surface Pro X, Snapdragon laptops) | Use the PowerShell command. Manual: [rouse-windows-arm64.exe](https://github.com/Yozway/Rouse/releases/latest/download/rouse-windows-arm64.exe) |
+| 🐧 **Linux PC** | Paste `curl -fsSL https://github.com/Yozway/Rouse/releases/latest/download/install.sh \| sudo sh` in a terminal. Manual: [rouse-linux-amd64](https://github.com/Yozway/Rouse/releases/latest/download/rouse-linux-amd64) |
 | 🍓 Raspberry Pi 4/5 (64-bit OS) | Same command. Manual: [rouse-linux-arm64](https://github.com/Yozway/Rouse/releases/latest/download/rouse-linux-arm64) |
 | 🍓 Raspberry Pi 2/3 (32-bit OS) | Same command. Manual: [rouse-linux-armv7](https://github.com/Yozway/Rouse/releases/latest/download/rouse-linux-armv7) |
-| 🍎 **Mac with Apple chip** (M1–M4) | **Add device → Mac** and paste the command in Terminal. Manual: [rouse-darwin-arm64](https://github.com/Yozway/Rouse/releases/latest/download/rouse-darwin-arm64) |
+| 🍎 **Mac with Apple chip** (M1–M4) | Paste the same `curl … \| sudo sh` command in Terminal. Manual: [rouse-darwin-arm64](https://github.com/Yozway/Rouse/releases/latest/download/rouse-darwin-arm64) |
 | 🍎 Mac with Intel chip | Same command. Manual: [rouse-darwin-amd64](https://github.com/Yozway/Rouse/releases/latest/download/rouse-darwin-amd64) |
-| 📱 **iPhone / iPad**, or any device you only use as a remote | Nothing to download. Open the dashboard in the browser and **Add to Home Screen** |
+| 📱 **iPhone / iPad**, or any device you only use as a remote | Nothing to download. Install Tailscale, open `http://<any-device-name>:8765` and **Add to Home Screen** |
 
 Not sure which Windows/Mac you have? Windows: *Settings → System → About → System type*. Mac: *Apple menu → About This Mac → Chip*.
 
-The install commands check every file against [SHA256SUMS.txt](https://github.com/Yozway/Rouse/releases/latest/download/SHA256SUMS.txt). Builds aren't code-signed, so Windows/macOS may warn once ([how to continue](https://github.com/Yozway/Rouse/blob/main/docs/guides/03-add-windows.md)).
+Every install also works from the dashboard: **Add device** shows the right file or command. The install commands check every file against [SHA256SUMS.txt](https://github.com/Yozway/Rouse/releases/latest/download/SHA256SUMS.txt). Builds aren't code-signed, so Windows/macOS may warn once ([how to continue](https://github.com/Yozway/Rouse/blob/main/docs/guides/03-add-windows.md)).
 
-## Get started (about 20 minutes)
+## Get started (about 15 minutes)
 
 1. [Before you start: Tailscale](docs/guides/01-getting-started.md)
-2. [Set up your Hub](docs/guides/02-set-up-the-hub.md)
-3. Add your devices: [Windows](docs/guides/03-add-windows.md) · [Linux & Raspberry Pi](docs/guides/04-add-linux-and-pi.md) · [Mac](docs/guides/05-add-mac.md) · [Android](docs/guides/06-add-android.md)
+2. [Install Rouse on your devices](docs/guides/02-install-rouse.md)
+3. Device notes: [Windows](docs/guides/03-add-windows.md) · [Linux & Raspberry Pi](docs/guides/04-add-linux-and-pi.md) · [Mac](docs/guides/05-add-mac.md) · [Android](docs/guides/06-add-android.md)
 4. [Prepare your PC for Wake-on-LAN](docs/guides/07-wake-on-lan.md)
 5. [Use Rouse from anywhere](docs/guides/08-use-rouse-anywhere.md)
 6. [Set up alerts](docs/guides/09-alerts.md)
+
+Already running Rouse with a Hub (v0.9)? It keeps working. See [the older Hub setup](docs/guides/02-set-up-the-hub.md) and how to switch.
 
 Stuck? → [Troubleshooting](docs/guides/10-troubleshooting.md). Gaming? → [Game streaming tips](docs/guides/11-game-streaming.md).
 
 ## Security
 
 Rouse can fully control your devices, so it's built to be careful:
-- Everyone signs in with a username and password. Roles and device groups decide who can do what.
-- Devices join with one-time codes and are verified with cryptographic keys. Any device can be **disconnected** instantly.
+- You sign in with your **Tailscale account**: only devices signed in to your tailnet can open Rouse at all. Other people get access only if you share devices with them in Tailscale **and** add their login in Rouse. Roles and device groups decide who can do what.
+- Devices only link up with other devices of the same Tailscale account. Any device can be **disconnected** instantly, everywhere.
 - Every device decides for itself whether it can be controlled. Its own switches always win over the dashboard.
 - Everything travels over Tailscale's encrypted network. **Never port-forward Rouse to the internet.**
 - Someone at a controlled device always sees when a remote session is active. Optional "Ask before remote control".

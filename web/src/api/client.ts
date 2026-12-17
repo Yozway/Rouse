@@ -2,6 +2,8 @@
 import { signal } from '@preact/signals';
 
 const TOKEN_KEY = 'rouse.token';
+/** No-Hub mode: every device runs Rouse; Tailscale signs you in. */
+export const peerMode = signal(false);
 export const token = signal<string>(localStorage.getItem(TOKEN_KEY) ?? '');
 export function setToken(t: string) {
   token.value = t;

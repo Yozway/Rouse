@@ -112,6 +112,9 @@ func queryTokenAllowed(r *http.Request) bool {
 
 var usernameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{2,32}$`)
 
+// tsLoginRe matches Tailscale login names such as alex@gmail.com or alex@github.
+var tsLoginRe = regexp.MustCompile(`^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,190}$`)
+
 func validPassword(p string) *apiErr {
 	if len(p) < 8 {
 		return errf(400, "weak_password", "Use at least 8 characters for the password.", "A short sentence is easy to remember and hard to guess.")
@@ -186,7 +189,7 @@ type authResp struct {
 	Session *store.Session `json:"session"`
 }
 
-// POST /api/setup {code, username, password, browserName} â€” first owner.
+// POST /api/setup {code, username, password, browserName} — first owner.
 func (h *Hub) apiSetup(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	if !h.codeLimit.Allow(ip) {
@@ -212,7 +215,7 @@ func (h *Hub) apiSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !usernameRe.MatchString(in.Username) {
-		writeErr(w, errf(400, "bad_username", "Usernames use 2â€“32 letters, numbers, dots, dashes or underscores.", ""))
+		writeErr(w, errf(400, "bad_username", "Usernames use 2–32 letters, numbers, dots, dashes or underscores.", ""))
 		return
 	}
 	if e := validPassword(in.Password); e != nil {
@@ -290,7 +293,7 @@ func (h *Hub) apiLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, authResp{Token: tok, User: u, Session: se})
 }
 
-// POST /api/local-login â€” the Hub's own app (Android WebView) signs in as
+// POST /api/local-login — the Hub's own app (Android WebView) signs in as
 // the owner using a secret only that app can read.
 func (h *Hub) apiLocalLogin(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)

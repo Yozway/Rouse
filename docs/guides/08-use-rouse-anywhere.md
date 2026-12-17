@@ -2,12 +2,12 @@
 
 Any device with a browser and Tailscale can be your remote: iPhone, iPad, Android, Windows, Mac, Linux.
 
-## Sign in from a new device
-1. Make sure Tailscale is connected on it.
-2. Open your Hub's address in any browser, for example `http://old-phone:8765` (the Hub's Tailscale name or `100.x.y.z` address from the Tailscale app).
-3. Sign in with your username and password.
+## Open Rouse from a new device
+1. Install Tailscale on it and sign in with **your** account.
+2. Open `http://<device-name>:8765` in any browser, using the name of any of your devices that is on (from the Tailscale app), for example `http://home-pc:8765`.
+3. You're signed in automatically. There's no Rouse password: Tailscale already knows it's you.
 
-Every signed-in browser is listed in **Settings → Signed-in browsers**, where you can sign any of them out. Changing your password signs out all the others.
+Every signed-in browser is listed in **Settings → Signed-in browsers**, where you can sign any of them out. To lock a lost device out for good, remove it in the Tailscale admin console.
 
 ## Add to Home Screen
 Makes Rouse open like an app, full-screen.
@@ -26,13 +26,13 @@ Just make sure **Tailscale is connected** on the device you're holding. Everythi
   - Switch to **touch mode** in the toolbar to tap exactly where you touch.
 - **Keyboard:** tap ⌨ for your phone's keyboard; the special-keys bar has Esc, Tab, Ctrl, Alt, Win, arrows and F-keys.
 - **On a computer:** go full-screen and turn on **Keyboard lock** so shortcuts like Alt+Tab go to the remote PC.
-- Laggy? Tap **Quality → Smooth** or **Data saver**. The stats button shows whether you're connected **Direct** (fastest) or **via Hub**, and whether the device sends **H.264** video or **JPEG** tiles. H.264 needs ffmpeg on that device and a browser with WebCodecs (Chrome, Edge, Safari 16.4+).
+- Laggy? Tap **Quality → Smooth** or **Data saver**. The stats button shows whether you're connected **Direct** (fastest) or **relayed** through the device you opened Rouse on, and whether the device sends **H.264** video or **JPEG** tiles. H.264 needs ffmpeg on that device and a browser with WebCodecs (Chrome, Edge, Safari 16.4+).
 
 ## Optional: HTTPS
-If your Hub is a PC, Mac, or Pi, you can give the dashboard a proper secure address:
+On a PC, Mac, or Pi you can give the dashboard a proper secure address:
 ```bash
 sudo tailscale serve --bg 8765
 ```
-Tailscale prints an address like `https://my-hub.tail1234.ts.net`. Use that from now on and sign in again there. HTTPS lets the dashboard install as an app everywhere and keeps the clipboard buttons working in every browser.
+Tailscale prints an address like `https://my-hub.tail1234.ts.net`. Use that from now on. HTTPS lets the dashboard install as an app everywhere and keeps the clipboard buttons working in every browser.
 
-> With an Android phone as the Hub, plain `http://` over Tailscale is fine: Tailscale already encrypts everything.
+> Plain `http://` over Tailscale is fine too: Tailscale already encrypts everything.

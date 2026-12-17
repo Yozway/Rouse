@@ -30,6 +30,7 @@ import (
 	"github.com/yozway/rouse/internal/metrics"
 	"github.com/yozway/rouse/internal/proto"
 	"github.com/yozway/rouse/internal/secure"
+	"github.com/yozway/rouse/internal/tailnet"
 	"github.com/yozway/rouse/internal/webui"
 	"github.com/yozway/rouse/internal/wol"
 )
@@ -90,7 +91,8 @@ var (
 	frameCB func(au []byte, key bool)
 )
 
-// Start runs Rouse. mode is "hub" or "agent" ("" keeps the saved mode).
+// Start runs Rouse. mode is "peer" (no Hub, the default), "hub" or "agent"
+// ("" keeps the saved mode).
 func Start(dir, mode string, p Platform) string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -121,7 +123,12 @@ func start(dir, mode string, p Platform) error {
 		_ = cfg.Save()
 	}
 	if cfg.Mode == "" {
-		return errors.New("choose Hub or agent first")
+		if cfg.Enrolled() {
+			cfg.Mode = "agent" // joined a Hub with an older version
+		} else {
+			cfg.Mode = "peer"
+		}
+		_ = cfg.Save()
 	}
 	if cfg.Port == 0 {
 		cfg.Port = proto.DefaultPort
@@ -138,12 +145,18 @@ func start(dir, mode string, p Platform) error {
 		return err
 	}
 	var handler http.Handler
-	if cfg.Mode == "hub" {
-		h, err := hub.New(hub.Options{DataDir: dir, Version: Version, Port: cfg.Port, WebFS: webui.FS(), LocalAuth: localSecret(dir)})
+	if cfg.Mode == "hub" || cfg.Mode == "peer" {
+		opt := hub.Options{DataDir: dir, Version: Version, Port: cfg.Port, WebFS: webui.FS(), LocalAuth: localSecret(dir)}
+		if cfg.Mode == "peer" {
+			// Android has no tailscale command to ask who is calling, so anyone
+			// on your tailnet counts as you. Fine for a personal tailnet.
+			opt.PeerMode, opt.Tailnet = true, tailnet.TrustAll{}
+		}
+		h, err := hub.New(opt)
 		if err != nil {
 			return err
 		}
-		if !cfg.Enrolled() {
+		if !cfg.Enrolled() || !h.HasDevice(cfg.DeviceID) {
 			hn := deviceName(p)
 			id, err := h.EnrollSelf(secure.PubString(a.Key.Pub), hn, "android")
 			if err != nil {

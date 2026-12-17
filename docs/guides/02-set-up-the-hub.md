@@ -1,4 +1,6 @@
-# 2 · Set up your Hub
+# 2 · Set up your Hub (older setup)
+
+> **You probably don't need this page.** Since v0.10, Rouse works without a Hub: install it on each device and sign in with Tailscale. See **[Install Rouse on your devices](02-install-rouse.md)**. This page is for people who still want one always-on Hub with Rouse passwords (install with `-AsHub` on Windows or `rouse service install --hub`).
 
 Pick the section for your Hub device. You only need **one** Hub.
 

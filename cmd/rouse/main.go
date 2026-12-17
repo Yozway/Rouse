@@ -25,6 +25,7 @@ import (
 	"github.com/yozway/rouse/internal/proto"
 	"github.com/yozway/rouse/internal/secure"
 	"github.com/yozway/rouse/internal/store"
+	"github.com/yozway/rouse/internal/tailnet"
 	"github.com/yozway/rouse/internal/webui"
 	"github.com/yozway/rouse/internal/wol"
 )
@@ -34,12 +35,13 @@ var version = "dev"
 const usage = `Rouse — wake, watch, and take control of all your devices.
 
 Usage:
+  rouse peer                Run with no Hub (sign in with Tailscale) in the foreground
   rouse hub                 Run as the Hub (dashboard + this device) in the foreground
   rouse agent               Run as an Agent in the foreground
   rouse run                 Run in the mode chosen at setup (used by the service)
   rouse enroll <hub> <code> Join a Hub with a one-time code from "Add device"
   rouse setup               (Windows) install from a Rouse-Setup.exe; double-click the file instead
-  rouse service <install|uninstall|start|stop|restart|status> [--hub]
+  rouse service <install|uninstall|start|stop|restart|status> [--peer|--hub]
   rouse setup-code          Show the Hub's first-run code (and QR) to create the owner account
   rouse reset-password <user>  Set a new temporary password (run on the Hub)
   rouse wake <MAC>          Send a wake signal from this device
@@ -67,6 +69,8 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	var err error
 	switch cmd {
+	case "peer":
+		err = runForeground("peer", args)
 	case "hub":
 		err = runForeground("hub", args)
 	case "agent":
@@ -157,6 +161,9 @@ func run(ctx context.Context, mode string, f runFlags) error {
 	if mode == "" {
 		mode = cfg.Mode
 	}
+	if mode == "" && !cfg.Enrolled() {
+		mode = "peer" // nothing chosen yet: no Hub, sign in with Tailscale
+	}
 	if mode == "" {
 		return errors.New("Rouse isn't set up yet. Run `rouse hub` to make this the Hub, or use the command from \"Add device\" to join one.")
 	}
@@ -166,8 +173,8 @@ func run(ctx context.Context, mode string, f runFlags) error {
 	if cfg.Port == 0 {
 		cfg.Port = proto.DefaultPort
 	}
-	if mode == "hub" && cfg.Mode != "hub" {
-		cfg.Mode = "hub"
+	if (mode == "hub" || mode == "peer") && cfg.Mode != mode {
+		cfg.Mode = mode
 		_ = cfg.Save()
 	}
 	if mode == "agent" && !cfg.Enrolled() {
@@ -188,14 +195,19 @@ func run(ctx context.Context, mode string, f runFlags) error {
 
 	mux := http.NewServeMux()
 	var handler http.Handler
-	if mode == "hub" {
-		h, err := hub.New(hub.Options{DataDir: f.data, Version: version, Port: cfg.Port, Dev: f.dev, FakeDevs: f.fakeDevs, WebFS: webui.FS(), LocalAuth: localAuthSecret(f.data)})
+	if mode == "hub" || mode == "peer" {
+		opt := hub.Options{DataDir: f.data, Version: version, Port: cfg.Port, Dev: f.dev, FakeDevs: f.fakeDevs, WebFS: webui.FS(), LocalAuth: localAuthSecret(f.data)}
+		if mode == "peer" {
+			opt.PeerMode, opt.Tailnet = true, tailnet.New()
+		}
+		h, err := hub.New(opt)
 		if err != nil {
 			return err
 		}
 		defer h.Close()
-		// The Hub is also an agent: enroll it into itself the first time.
-		if !cfg.Enrolled() {
+		// The Hub is also an agent: enroll it into itself the first time
+		// (or again, if it used to belong to another Hub).
+		if !cfg.Enrolled() || !h.HasDevice(cfg.DeviceID) {
 			hn, _ := os.Hostname()
 			id, err := h.EnrollSelf(secure.PubString(a.Key.Pub), hn, runtime.GOOS)
 			if err != nil {
@@ -341,6 +353,10 @@ func cmdSetupCode(args []string) error {
 	dir := config.DataDir()
 	if len(args) >= 2 && args[0] == "--data" {
 		dir = args[1]
+	}
+	if c, _ := config.LoadAgent(dir); c != nil && c.Mode == "peer" {
+		fmt.Println("No setup code needed: open Rouse in a browser on any device signed in to your Tailscale account.")
+		return nil
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "setup-code"))
 	if err != nil {

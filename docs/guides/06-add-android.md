@@ -2,15 +2,12 @@
 
 Time: about 3 minutes, plus 3 more for the optional remote control setup. Android 8 or newer.
 
-> Adding the same phone you use as your Hub? It's already there. Skip to **Allow remote control** below.
-
 ## Steps
 
-1. On the Android device, install Tailscale (Play Store), sign in, and turn on **Always-on VPN** ([how](01-getting-started.md#two-important-tailscale-settings)).
-2. Download **`rouse-android.apk`** from **github.com/Yozway/Rouse/releases/latest** and install it.
-3. On your dashboard: **＋ Add device → Android**. A QR code appears.
-4. Open **Rouse** on the Android device → **Control this phone from my Hub** → scan the QR (or type the Hub address and code).
-5. Follow the checklist (notifications, battery **Don't optimize**). Your dashboard shows **"Connected!"**
+1. On the Android device, install Tailscale (Play Store), sign in with **your** account, and turn on **Always-on VPN** ([how](01-getting-started.md#two-useful-tailscale-settings)).
+2. Download **[rouse-android.apk](https://github.com/Yozway/Rouse/releases/latest/download/rouse-android.apk)** on the phone and install it.
+3. Open **Rouse** → **Use Rouse on this phone**.
+4. Follow the checklist (notifications, battery **Don't optimize**). Within about 20 seconds the phone shows up on your other devices, and **Open dashboard** on the phone shows them.
 
 Monitoring, files, terminal, lock and alerts now work.
 

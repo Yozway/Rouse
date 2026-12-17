@@ -93,7 +93,11 @@ CREATE INDEX IF NOT EXISTS messages_dev ON messages(device_id, ts);
 // version 0 (the first release); to change the database later, append a new
 // entry here and never edit or reorder old ones. PRAGMA user_version records
 // how many have run.
-var migrations = []string{}
+var migrations = []string{
+	// 1: devices that are other Rouse devices on the tailnet (no-Hub mode).
+	`ALTER TABLE devices ADD COLUMN peer_url TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE devices ADD COLUMN peer_node TEXT NOT NULL DEFAULT '';`,
+}
 
 func migrate(db *sql.DB) error {
 	if _, err := db.Exec(schema); err != nil {

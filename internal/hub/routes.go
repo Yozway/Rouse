@@ -25,11 +25,12 @@ func (h *Hub) Handler(agentMux func(*http.ServeMux)) http.Handler {
 	// Public.
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /api/info", h.apiInfo)
-	mux.HandleFunc("POST /api/setup", h.apiSetup)
-	mux.HandleFunc("POST /api/login", h.apiLogin)
+	mux.HandleFunc("POST /api/setup", h.hubOnly(h.apiSetup))
+	mux.HandleFunc("POST /api/login", h.hubOnly(h.apiLogin))
 	mux.HandleFunc("POST /api/local-login", h.apiLocalLogin)
-	mux.HandleFunc("GET /api/invite/{code}", h.apiInviteInfo)
-	mux.HandleFunc("POST /api/invite/accept", h.apiInviteAccept)
+	mux.HandleFunc("POST /api/tailscale-login", h.apiTailscaleLogin)
+	mux.HandleFunc("GET /api/invite/{code}", h.hubOnly(h.apiInviteInfo))
+	mux.HandleFunc("POST /api/invite/accept", h.hubOnly(h.apiInviteAccept))
 	mux.HandleFunc("POST /api/enroll", h.apiEnroll)
 
 	// Agents.
@@ -100,6 +101,9 @@ func (h *Hub) Handler(agentMux func(*http.ServeMux)) http.Handler {
 	mux.HandleFunc("GET /api/settings", auth(h.apiGetSettings))
 	mux.HandleFunc("PATCH /api/settings", auth(h.apiPatchSettings))
 	mux.HandleFunc("GET /api/update", auth(h.apiUpdateInfo))
+	mux.HandleFunc("GET /api/peer/hello", auth(h.apiPeerHello))
+	mux.HandleFunc("POST /api/peer/wol", auth(h.apiPeerWake))
+	mux.HandleFunc("POST /api/peer/exec", auth(h.apiPeerExec))
 
 	// Relay (tickets authorise WebSockets; files need the bearer token too).
 	mux.HandleFunc("GET /api/tunnel/{id}/term", h.handleTunnelWS("term"))
@@ -113,7 +117,12 @@ func (h *Hub) Handler(agentMux func(*http.ServeMux)) http.Handler {
 	if h.opt.WebFS != nil {
 		mux.Handle("/", spa(h.opt.WebFS))
 	}
-	var hd http.Handler = mux
+	var hd http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.peerProxy(w, r) {
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 	if h.opt.Dev {
 		hd = devCORS(hd)
 	}
@@ -145,7 +154,7 @@ func (h *Hub) tunnelFilesAuth(w http.ResponseWriter, r *http.Request) {
 func (h *Hub) apiInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"name": h.settings().Name, "version": h.opt.Version, "https": h.isHTTPS(r),
-		"needsSetup": h.SetupCode() != "", "dev": h.opt.Dev,
+		"needsSetup": h.SetupCode() != "", "dev": h.opt.Dev, "peer": h.opt.PeerMode,
 	})
 }
 

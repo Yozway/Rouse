@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { ShieldOff, ShieldCheck, Trash, CircleArrowUp, X } from 'lucide-preact';
 import type { Device, Group } from '../api/types';
 import { R, has } from '../api/types';
-import { patch, post, del, get } from '../api/client';
+import { patch, post, del, get, peerMode } from '../api/client';
 import { me } from '../api/live';
 import { Button, Switch, Setting, Sheet, TextField, Banner, Field } from '../ui/kit';
 import { deviceIcons, iconLabels } from '../ui/icons';
@@ -113,11 +113,11 @@ export function DeviceSettings({ d }: { d: Device }) {
           </Setting>
         )}
         {!d.isHub && (me.value?.role === 'owner' || me.value?.role === 'admin' || manage) && (
-          <Setting title="Remove from Rouse" desc="Deletes it and its history from the Hub. To add it again you'll need a new code.">
-            <Button variant="danger" onClick={() => setConfirm('remove')}><Trash size={18} />Remove</Button>
+          <Setting title={d.peer ? 'Forget this device' : 'Remove from Rouse'} desc={d.peer ? "Deletes its history here. It shows up again while Rouse runs on it; to keep it out, disconnect it instead." : "Deletes it and its history from the Hub. To add it again you'll need a new code."}>
+            <Button variant="danger" onClick={() => setConfirm('remove')}><Trash size={18} />{d.peer ? 'Forget' : 'Remove'}</Button>
           </Setting>
         )}
-        {d.isHub && <p class="caption">This is the Hub itself. To stop controlling it, turn off "Allow remote control" above.</p>}
+        {d.isHub && <p class="caption">{peerMode.value ? 'This is the device you opened Rouse on.' : 'This is the Hub itself.'} To stop controlling it, turn off "Allow remote control" above.</p>}
       </section>
 
       {confirm === 'block' && (

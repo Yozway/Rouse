@@ -44,8 +44,10 @@ func maybeSetup() bool {
 		startSetup(exe)
 		return true
 	}
-	if startedFromExplorer() {
-		msgBox("This is the Rouse program itself.\n\nTo add this PC to your Hub, use the setup file from your dashboard: Add device → Windows → Download setup file.", windows.MB_ICONINFORMATION)
+	// Double-clicked (release builds have no console at all): install with
+	// no Hub, signing in with Tailscale.
+	if startedFromExplorer() || noConsole() {
+		startSetup(exe)
 		return true
 	}
 	return false
@@ -87,6 +89,11 @@ func runSetupOrExplain() {
 		return
 	}
 	fmt.Println("\n  ✓ Done.")
+	if peerDone {
+		msgBox("Rouse is installed. ✓\n\nYour dashboard opens now. On your other devices, open this PC's Tailscale address with :8765 at the end (for example http://my-pc:8765). Rouse signs you in with Tailscale.\n\nRouse starts by itself with Windows.", windows.MB_ICONINFORMATION)
+		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", "http://localhost:8765").Start()
+		return
+	}
 	msgBox("Rouse is installed and connected. ✓\n\nThis PC now shows in your Rouse dashboard. Nothing else to do: Rouse starts by itself with Windows.", windows.MB_ICONINFORMATION)
 }
 
@@ -96,13 +103,16 @@ func runSetup() error {
 		return err
 	}
 	d, progSize, err := setupfile.Read(self)
+	if errors.Is(err, setupfile.ErrNone) {
+		return runPeerSetup(self)
+	}
 	if err != nil {
-		if errors.Is(err, setupfile.ErrNone) {
-			return errors.New("This isn't a setup file. Download one from your dashboard: Add device → Windows.")
-		}
 		return err
 	}
-	if cfg, err := config.LoadAgent(config.DataDir()); err == nil && cfg.Mode == "hub" {
+	if cfg, err := config.LoadAgent(config.DataDir()); err == nil && (cfg.Mode == "hub" || cfg.Mode == "peer") {
+		if cfg.Mode == "peer" {
+			return errors.New("Rouse is already running on this PC. Your other devices find it through Tailscale, so it doesn't need adding.")
+		}
 		return errors.New("This PC is your Hub already, so it doesn't need adding.")
 	}
 	name := d.HubName
@@ -114,11 +124,57 @@ func runSetup() error {
 		return errCancelled
 	}
 	fmt.Printf("  Adding this PC to %s\n\n", name)
+	target, err := installProgram(self, progSize)
+	if err != nil {
+		return err
+	}
 
+	step("Joining " + name)
+	if out, err := runExe(target, "enroll", d.Hub, d.Code); err != nil {
+		return joinError(out, d.Hub)
+	}
+
+	step("Starting Rouse (it will start by itself with Windows from now on)")
+	if out, err := runExe(target, "service", "install"); err != nil {
+		return fmt.Errorf("Couldn't start the Rouse service: %s", lastLine(out))
+	}
+	return nil
+}
+
+// runPeerSetup installs Rouse with no Hub: you sign in with Tailscale.
+func runPeerSetup(self string) error {
+	st, _ := os.Stat(self)
+	if st == nil {
+		return errors.New("can't read the setup file")
+	}
+	ts := ""
+	if _, err := os.Stat(filepath.Join(os.Getenv("ProgramFiles"), "Tailscale", "tailscale.exe")); err != nil {
+		ts = "\n\nTailscale isn't installed yet. Install it from tailscale.com/download and sign in, or Rouse can't be reached from your other devices."
+	}
+	if msgBoxAsk("Rouse will be installed on this PC.\n\nIt takes about half a minute. A message tells you when it's done."+ts+"\n\nClick OK to start.") != idOK {
+		return errCancelled
+	}
+	target, err := installProgram(self, st.Size())
+	if err != nil {
+		return err
+	}
+	step("Starting Rouse (it will start by itself with Windows from now on)")
+	if out, err := runExe(target, "service", "install", "--peer"); err != nil {
+		return fmt.Errorf("Couldn't start the Rouse service: %s", lastLine(out))
+	}
+	peerDone = true
+	return nil
+}
+
+// peerDone changes the final message after a no-Hub install.
+var peerDone bool
+
+// installProgram copies Rouse to Program Files and opens the firewall.
+func installProgram(self string, progSize int64) (string, error) {
 	dir := filepath.Join(os.Getenv("ProgramFiles"), "Rouse")
 	target := filepath.Join(dir, "rouse.exe")
 	if strings.EqualFold(filepath.Clean(self), filepath.Clean(target)) {
-		return errors.New("Run the setup file from where you saved it, not from Program Files.")
+		return "", errors.New("Run the setup file from where you saved it, not from Program Files.")
 	}
 
 	step("Stopping any older Rouse")
@@ -132,10 +188,10 @@ func runSetup() error {
 
 	step("Copying Rouse to " + dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+		return "", err
 	}
 	if err := copyProgram(self, progSize, target); err != nil {
-		return fmt.Errorf("Couldn't copy Rouse: %w", err)
+		return "", fmt.Errorf("Couldn't copy Rouse: %w", err)
 	}
 
 	step("Allowing Rouse through the firewall (home network and Tailscale only)")
@@ -153,19 +209,9 @@ $ff = Get-Command ffmpeg -ErrorAction SilentlyContinue
 if ($ff) { New-Item -ItemType Directory -Force -Path (Join-Path $dir 'ffmpeg\bin') | Out-Null; Copy-Item $ff.Source (Join-Path $dir 'ffmpeg\bin\ffmpeg.exe') -Force }
 `
 	if err := powershell(script, target); err != nil {
-		return fmt.Errorf("Couldn't set up the firewall: %w", err)
+		return "", fmt.Errorf("Couldn't set up the firewall: %w", err)
 	}
-
-	step("Joining " + name)
-	if out, err := runExe(target, "enroll", d.Hub, d.Code); err != nil {
-		return joinError(out, d.Hub)
-	}
-
-	step("Starting Rouse (it will start by itself with Windows from now on)")
-	if out, err := runExe(target, "service", "install"); err != nil {
-		return fmt.Errorf("Couldn't start the Rouse service: %s", lastLine(out))
-	}
-	return nil
+	return target, nil
 }
 
 // joinError turns enroll's output into advice a non-technical person can act on.
@@ -247,6 +293,15 @@ func msgBoxAsk(text string) int32 {
 	c, _ := windows.UTF16PtrFromString(setupTitle)
 	r, _ := windows.MessageBox(0, t, c, windows.MB_ICONQUESTION|windows.MB_OKCANCEL|windows.MB_SETFOREGROUND)
 	return r
+}
+
+var procGetConsoleWindow = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleWindow")
+
+// noConsole: release builds are GUI programs, so a launch with no arguments
+// and no console is a double-click.
+func noConsole() bool {
+	h, _, _ := procGetConsoleWindow.Call()
+	return h == 0
 }
 
 var procGetConsoleProcessList = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleProcessList")

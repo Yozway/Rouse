@@ -110,7 +110,14 @@ func (h *Hub) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if !usernameRe.MatchString(in.Username) {
+	if h.opt.PeerMode {
+		// No Hub: people are Tailscale accounts and sign in with Tailscale.
+		in.Username = strings.ToLower(strings.TrimSpace(in.Username))
+		if !tsLoginRe.MatchString(in.Username) {
+			writeErr(w, errf(400, "bad_username", "Type their Tailscale login, for example alex@gmail.com or alex@github.", ""))
+			return
+		}
+	} else if !usernameRe.MatchString(in.Username) {
 		writeErr(w, errf(400, "bad_username", "Usernames use 2–32 letters, numbers, dots, dashes or underscores.", ""))
 		return
 	}
@@ -130,7 +137,14 @@ func (h *Hub) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 		in.Display = in.Username
 	}
 	// No usable password until the invite is accepted.
-	u := &store.User{ID: secure.RandomID(), Username: in.Username, Display: in.Display, Role: in.Role, PWHash: "invite-pending"}
+	pw := "invite-pending"
+	if h.opt.PeerMode {
+		pw = "tailscale" // never matches a bcrypt hash: password sign-in stays impossible
+		if in.Display == in.Username {
+			in.Display = strings.SplitN(in.Username, "@", 2)[0]
+		}
+	}
+	u := &store.User{ID: secure.RandomID(), Username: in.Username, Display: in.Display, Role: in.Role, PWHash: pw}
 	if err := h.st.CreateUser(u); err != nil {
 		writeErr(w, err)
 		return
@@ -140,8 +154,12 @@ func (h *Hub) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 			_ = h.st.SetGroupMember(g, u.ID, rights&store.RAll)
 		}
 	}
-	code := h.newInvite(u.ID, c.User.Username)
 	h.audit(r, "", "user.create", u.Username+" ("+u.Role+")")
+	if h.opt.PeerMode {
+		writeJSON(w, 200, map[string]any{"user": u})
+		return
+	}
+	code := h.newInvite(u.ID, c.User.Username)
 	writeJSON(w, 200, map[string]any{"user": u, "invite": code, "expiresAt": time.Now().Add(7 * 24 * time.Hour).UnixMilli()})
 }
 
@@ -161,6 +179,10 @@ func (h *Hub) newInvite(userID, by string) string {
 // POST /api/users/{id}/invite → new invite link (also resets the password)
 func (h *Hub) apiReinvite(w http.ResponseWriter, r *http.Request) {
 	c := ctxOf(r)
+	if h.opt.PeerMode {
+		writeErr(w, errf(400, "no_passwords", "People sign in with Tailscale here, so there are no password links.", ""))
+		return
+	}
 	u, err := h.st.UserByID(r.PathValue("id"))
 	if err != nil {
 		writeErr(w, errNotFound)

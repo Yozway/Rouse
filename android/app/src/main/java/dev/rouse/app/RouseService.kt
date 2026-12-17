@@ -114,7 +114,7 @@ class RouseService : Service(), Platform {
         return if (s.isEmpty()) {
             val st = runCatching { JSONObject(Mobile.status()) }.getOrNull()
             val n = st?.optInt("devices", 0) ?: 0
-            val text = if (st?.optString("mode") == "hub") "Hub · $n devices" else "Ready to be controlled when you allow it"
+            val text = when (st?.optString("mode")) { "hub" -> "Hub · $n devices"; "peer" -> "$n devices · control only when you allow it"; else -> null } ?: "Ready to be controlled when you allow it"
             NotificationCompat.Builder(this, CH_STATUS).setSmallIcon(R.drawable.ic_stat).setContentTitle("Rouse is running").setContentText(text)
                 .setOngoing(true).setSilent(true).setContentIntent(openApp()).build()
         } else {

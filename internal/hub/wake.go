@@ -58,7 +58,7 @@ func (h *Hub) apiWake(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if h.agent(d.ID) != nil {
+	if h.online(d.ID) {
 		writeJSON(w, 200, map[string]any{"ok": true, "already": true})
 		return
 	}
@@ -76,6 +76,14 @@ func (h *Hub) apiWake(w http.ResponseWriter, r *http.Request) {
 func (h *Hub) wake(d *store.Device) (*agentConn, string, error) {
 	if len(d.MACs) == 0 {
 		return nil, "", errf(400, "no_mac", "Rouse doesn't know this device's network address yet.", "Start Rouse on it once while it's on, or add its MAC address in Settings.")
+	}
+	if h.opt.PeerMode {
+		wname, err := h.wakeViaPeers(d)
+		if err != nil {
+			return nil, "", err
+		}
+		h.markWaking(d.ID, wname)
+		return nil, wname, nil
 	}
 	waker, wname := h.pickWaker(d)
 	if waker == nil {
@@ -99,17 +107,21 @@ func (h *Hub) wake(d *store.Device) (*agentConn, string, error) {
 	if lastErr != nil {
 		return nil, "", lastErr
 	}
+	h.markWaking(d.ID, wname)
+	return waker, wname, nil
+}
+
+func (h *Hub) markWaking(id, wname string) {
 	h.mu.Lock()
-	h.wakes[d.ID] = &wakeState{started: time.Now(), by: wname}
-	if cur := h.devices[d.ID]; cur != nil {
+	h.wakes[id] = &wakeState{started: time.Now(), by: wname}
+	if cur := h.devices[id]; cur != nil {
 		cur.Status = "waking"
 		cur.WakingAt = time.Now().UnixMilli()
 		cur.WakedBy = wname
 	}
 	h.mu.Unlock()
-	h.broadcastDevice(d.ID)
-	go h.watchWake(d.ID)
-	return waker, wname, nil
+	h.broadcastDevice(id)
+	go h.watchWake(id)
 }
 
 // watchWake probes until the device is up or the wake times out.
@@ -117,7 +129,7 @@ func (h *Hub) watchWake(id string) {
 	deadline := time.Now().Add(wakeTimeout)
 	for time.Now().Before(deadline) {
 		time.Sleep(3 * time.Second)
-		if h.agent(id) != nil {
+		if h.online(id) {
 			h.finishWake(id, true)
 			return
 		}
@@ -131,7 +143,9 @@ func (h *Hub) watchWake(id string) {
 		if d == nil {
 			return
 		}
-		if cp.WakeOnly && h.probeDevice(&cp) {
+		if cp.PeerURL != "" {
+			h.discoverPeers() // it comes back as soon as it answers
+		} else if cp.WakeOnly && h.probeDevice(&cp) {
 			h.finishWake(id, true)
 			return
 		}
