@@ -51,7 +51,13 @@ var (
 // (optional integration); otherwise CPU temperature is unavailable.
 // Cached for 10 s because PowerShell is slow to start.
 func windowsCPUTemp() *float64 {
-	if time.Since(lhmChecked) < 10*time.Second {
+	// Starting PowerShell costs CPU, so when LibreHardwareMonitor isn't
+	// running, only look again every 5 minutes.
+	wait := 10 * time.Second
+	if lhmTemp == nil {
+		wait = 5 * time.Minute
+	}
+	if !lhmChecked.IsZero() && time.Since(lhmChecked) < wait {
 		return lhmTemp
 	}
 	lhmChecked = time.Now()
