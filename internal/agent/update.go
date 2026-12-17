@@ -43,17 +43,40 @@ func desktopH264() bool { return desktop.H264Available() }
 
 // Release describes the latest GitHub release.
 type Release struct {
-	Tag    string `json:"tag_name"`
-	Assets []struct {
-		Name string `json:"name"`
-		URL  string `json:"browser_download_url"`
-	} `json:"assets"`
+	Tag    string  `json:"tag_name"`
+	Assets []Asset `json:"assets"`
 }
 
-// LatestRelease asks GitHub for the newest release.
+// Asset is one downloadable file of a release.
+type Asset struct {
+	Name string `json:"name"`
+	URL  string `json:"browser_download_url"`
+}
+
+// GitHub endpoints (variables so tests can point them at a local server).
+var (
+	githubAPI = "https://api.github.com"
+	githubWeb = "https://github.com"
+)
+
+// LatestRelease asks GitHub for the newest release. The API allows only 60
+// anonymous requests an hour per network address, which shared or office
+// networks run out of; when it refuses, the tag is read from the release
+// page's redirect instead (not rate-limited) and download URLs are built from it.
 func LatestRelease() (*Release, error) {
+	rel, err := latestFromAPI()
+	if err == nil {
+		return rel, nil
+	}
+	if rel, err2 := latestFromRedirect(); err2 == nil {
+		return rel, nil
+	}
+	return nil, err
+}
+
+func latestFromAPI() (*Release, error) {
 	cl := &http.Client{Timeout: 20 * time.Second}
-	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+Repo+"/releases/latest", nil)
+	req, _ := http.NewRequest("GET", githubAPI+"/repos/"+Repo+"/releases/latest", nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "rouse-updater")
 	resp, err := cl.Do(req)
@@ -62,10 +85,59 @@ func LatestRelease() (*Release, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		if resp.StatusCode == 403 || resp.StatusCode == 429 {
+			return nil, errors.New("GitHub is limiting update checks from this network; try again later")
+		}
 		return nil, fmt.Errorf("GitHub answered %d", resp.StatusCode)
 	}
 	var r Release
-	return &r, json.NewDecoder(resp.Body).Decode(&r)
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		return nil, err
+	}
+	if !validTag(r.Tag) {
+		return nil, errors.New("GitHub sent an unexpected release name")
+	}
+	return &r, nil
+}
+
+// latestFromRedirect reads the tag from github.com/<repo>/releases/latest,
+// which redirects to …/releases/tag/<tag>.
+func latestFromRedirect() (*Release, error) {
+	cl := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest("HEAD", githubWeb+"/"+Repo+"/releases/latest", nil)
+	req.Header.Set("User-Agent", "rouse-updater")
+	resp, err := cl.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body.Close()
+	loc := resp.Header.Get("Location")
+	i := strings.LastIndex(loc, "/releases/tag/")
+	if resp.StatusCode/100 != 3 || i < 0 {
+		return nil, fmt.Errorf("GitHub answered %d", resp.StatusCode)
+	}
+	tag := loc[i+len("/releases/tag/"):]
+	if !validTag(tag) {
+		return nil, errors.New("GitHub sent an unexpected release name")
+	}
+	rel := &Release{Tag: tag}
+	for _, n := range []string{assetName(), "SHA256SUMS.txt", "SHA256SUMS.txt.sig"} {
+		rel.Assets = append(rel.Assets, Asset{Name: n, URL: githubWeb + "/" + Repo + "/releases/download/" + tag + "/" + n})
+	}
+	return rel, nil
+}
+
+// validTag accepts release names like v1.2.3 (and v1.2.3-rc1), nothing that could change a URL.
+func validTag(t string) bool {
+	if len(t) < 2 || len(t) > 40 || t[0] != 'v' {
+		return false
+	}
+	for _, c := range t[1:] {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '.' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // assetName is the raw binary published for this platform.

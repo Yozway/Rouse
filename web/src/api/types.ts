@@ -43,6 +43,8 @@ export interface RunResult { deviceName: string; state: 'pending' | 'running' | 
 export interface ScriptRun { id: string; scriptId: string; name: string; userName: string; ts: number; results: Record<string, RunResult>; }
 export interface Schedule { id: string; name: string; action: string; scriptId: string; devices: string[] | null; days: number; at: string; enabled: boolean; lastRun: number; createdBy: string; }
 export interface Message { id: number; deviceId: string; ts: number; fromDevice: boolean; userName: string; text: string; }
+/** GET /api/update. error is why the last check failed (checks are retried after 5 min; ?refresh=1 checks now). */
+export interface UpdateInfo { latest: string; current: string; enabled?: boolean; checked?: number; error?: string; }
 export interface Settings { name: string; publicUrl: string; retentionDays: number; pinFor: string[] | null; quietHours: { enabled: boolean; start: string; end: string }; sessionDays: number; updateCheck: boolean; }
 export interface Info { name: string; version: string; https: boolean; needsSetup: boolean; dev: boolean; peer?: boolean; }
 export interface AuthResp { token: string; user: User; session: Session; }

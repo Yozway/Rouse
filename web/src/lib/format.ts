@@ -1,4 +1,5 @@
 // Formatting helpers (docs/plan/03 §7 microcopy rules).
+import type { UpdateInfo } from '../api/types';
 import { unitF } from './theme';
 
 export function bytes(n: number | null | undefined, digits = 1) {
@@ -78,3 +79,12 @@ export function formatMAC(s: string) {
   return c.match(/.{1,2}/g)?.join(':') ?? '';
 }
 export function plural(n: number, one: string, many = one + 's') { return `${n} ${n === 1 ? one : many}`; }
+
+/** What to say about updates when this device isn't behind (or we couldn't tell). */
+export function updateNote(u: UpdateInfo | null) {
+  if (!u) return 'Checking for updates…';
+  if (u.enabled === false) return 'Update checks are off (Settings → This device).';
+  if (!u.latest) return u.error ? `Couldn't check for updates: ${u.error}. Rouse tries again in a few minutes.` : 'Checking for updates…';
+  if (u.error) return `Up to date as of the last successful check. The latest check failed: ${u.error}.`;
+  return 'Up to date.';
+}

@@ -1,16 +1,16 @@
 // Settings (03 §6.14): account, browsers, users, groups, Hub, about.
 import { useEffect, useState } from 'preact/hooks';
 import { User as UserIcon, Monitor, Users, FolderKey, Server, Info, LogOut, Trash, Plus, Link as LinkIcon, ChevronRight, ArrowLeft, ExternalLink } from 'lucide-preact';
-import { post, patch, del, setToken, peerMode } from '../api/client';
+import { post, patch, del, get, setToken, peerMode } from '../api/client';
 import { me, stopLive, deviceList } from '../api/live';
-import type { Group, Session, User, Settings, Role, Info as HubInfo } from '../api/types';
+import type { Group, Session, User, Settings, Role, Info as HubInfo, UpdateInfo } from '../api/types';
 import { R, RightNames } from '../api/types';
 import { Button, Switch, Setting, Sheet, TextField, Skeleton, ErrorState, Seg, Field, CodeBlock, Banner } from '../ui/kit';
 import { href, go } from '../lib/router';
 import { useLoad, useBusy, useTitle } from '../lib/hooks';
 import { toast, errorToast } from '../lib/toast';
 import { theme, unitF, type Theme } from '../lib/theme';
-import { ago, abs } from '../lib/format';
+import { ago, abs, updateNote } from '../lib/format';
 
 const sections = [
   { k: 'account', l: 'Your account', i: UserIcon, admin: false },
@@ -291,7 +291,11 @@ function GroupSheet({ g, users, close, done }: { g: Group; users: User[]; close:
 function Hub() {
   const s = useLoad<Settings>('/api/settings');
   const info = useLoad<HubInfo>('/api/info');
-  const upd = useLoad<{ latest: string; current: string }>('/api/update');
+  const upd0 = useLoad<UpdateInfo>('/api/update');
+  const [updNow, setUpdNow] = useState<UpdateInfo | null>(null);
+  const upd = { data: updNow ?? upd0.data };
+  const [checking, setChecking] = useState(false);
+  const checkNow = async () => { setChecking(true); try { setUpdNow(await get<UpdateInfo>('/api/update?refresh=1')); } catch (e) { errorToast(e); } finally { setChecking(false); } };
   const [v, setV] = useState<Settings | null>(null);
   const [busy, run] = useBusy();
   useEffect(() => { if (s.data) setV(s.data); }, [s.data]);
@@ -314,10 +318,13 @@ function Hub() {
         <Button type="submit" style={{ marginTop: 25 }}>Save</Button>
       </form>
       <table class="kv"><tbody>
-        <tr><td>Version</td><td>{info.data?.version ?? '…'}{upd.data?.latest && upd.data.latest !== upd.data.current.replace(/^v/, '') && <span class="badge warn" style={{ marginLeft: 8 }}>{upd.data.latest} available</span>}</td></tr>
+        <tr><td>Version</td><td>{info.data?.version ?? '…'}{upd.data?.latest && upd.data.latest !== upd.data.current.replace(/^v/, '')
+          ? <span class="badge warn" style={{ marginLeft: 8 }}>{upd.data.latest} available</span>
+          : <span class="caption" style={{ marginLeft: 8 }}>{updateNote(upd.data)}</span>}
+          {upd.data?.enabled && <Button size="s" variant="ghost" loading={checking} onClick={checkNow} style={{ marginLeft: 8 }}>Check now</Button>}</td></tr>
         <tr><td>Connection</td><td>{info.data?.https ? 'HTTPS' : 'HTTP over Tailscale (encrypted by Tailscale)'}</td></tr>
       </tbody></table>
-      {upd.data?.latest && upd.data.latest !== upd.data.current.replace(/^v/, '') && <Banner title="An update is available">{peer ? <>Run <span class="mono">rouse update</span> on each computer, or install the new app on your phones.</> : <>Update the Hub from its device: run <span class="mono">rouse update</span>, or install the new app on the Hub phone. Devices update from their Settings tab.</>}</Banner>}
+      {upd.data?.latest && upd.data.latest !== upd.data.current.replace(/^v/, '') && <Banner title="An update is available">{peer ? <>Open each computer in Devices → Settings → <b>Update</b>, or install the new app on your phones.</> : <>Open the Hub in Devices → Settings → <b>Update</b>, or install the new app on the Hub phone. Other devices update from their own Settings tab.</>}</Banner>}
     </section>
     <section class="card">
       <h2 class="t3">Security</h2>

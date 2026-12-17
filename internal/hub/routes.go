@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yozway/rouse/internal/agent"
@@ -159,23 +160,50 @@ func (h *Hub) apiInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 var latestCache struct {
-	at  time.Time
-	tag string
+	sync.Mutex
+	at  time.Time // last attempt
+	tag string    // last tag GitHub gave (kept when a later check fails)
+	err string    // why the last attempt failed, "" if it worked
 }
 
-// GET /api/update → latest release tag (cached 6 h)
+var latestRelease = agent.LatestRelease // swapped in tests
+
+// How long an update check answer is reused: a good answer for 6 h, a failed one
+// only for 5 min (a single failure used to hide updates for 6 h). ?refresh=1
+// ("Check now") forces a new check, at most once every 30 s.
+const (
+	updateOKTTL      = 6 * time.Hour
+	updateFailTTL    = 5 * time.Minute
+	updateRefreshGap = 30 * time.Second
+)
+
+// GET /api/update[?refresh=1] → {latest, current, enabled, checked, error}
 func (h *Hub) apiUpdateInfo(w http.ResponseWriter, r *http.Request) {
+	current := strings.TrimPrefix(h.opt.Version, "v")
 	if !h.settings().UpdateCheck {
-		writeJSON(w, 200, map[string]any{"latest": "", "current": h.opt.Version})
+		writeJSON(w, 200, map[string]any{"latest": "", "current": current, "enabled": false})
 		return
 	}
-	if time.Since(latestCache.at) > 6*time.Hour {
-		latestCache.at = time.Now()
-		if rel, err := agent.LatestRelease(); err == nil {
-			latestCache.tag = rel.Tag
+	c := &latestCache
+	c.Lock()
+	defer c.Unlock()
+	ttl := updateOKTTL
+	if c.err != "" || c.tag == "" {
+		ttl = updateFailTTL
+	}
+	since := time.Since(c.at)
+	if c.at.IsZero() || since > ttl || (r.URL.Query().Get("refresh") == "1" && since > updateRefreshGap) {
+		c.at = time.Now()
+		if rel, err := latestRelease(); err == nil {
+			c.tag, c.err = rel.Tag, ""
+		} else {
+			c.err = err.Error()
 		}
 	}
-	writeJSON(w, 200, map[string]any{"latest": strings.TrimPrefix(latestCache.tag, "v"), "current": strings.TrimPrefix(h.opt.Version, "v")})
+	writeJSON(w, 200, map[string]any{
+		"latest": strings.TrimPrefix(c.tag, "v"), "current": current, "enabled": true,
+		"checked": c.at.UnixMilli(), "error": c.err,
+	})
 }
 
 func devCORS(next http.Handler) http.Handler {

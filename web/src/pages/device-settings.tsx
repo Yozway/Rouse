@@ -1,7 +1,7 @@
 // Device settings: name, icon, tags, notes, group, privacy, wake, disconnect.
 import { useEffect, useState } from 'preact/hooks';
-import { ShieldOff, ShieldCheck, Trash, CircleArrowUp, X } from 'lucide-preact';
-import type { Device, Group } from '../api/types';
+import { ShieldOff, ShieldCheck, Trash, CircleArrowUp, X, RefreshCw } from 'lucide-preact';
+import type { Device, Group, UpdateInfo } from '../api/types';
 import { R, has } from '../api/types';
 import { patch, post, del, get, peerMode } from '../api/client';
 import { me } from '../api/live';
@@ -10,7 +10,7 @@ import { deviceIcons, iconLabels } from '../ui/icons';
 import { toast, errorToast } from '../lib/toast';
 import { useBusy } from '../lib/hooks';
 import { go } from '../lib/router';
-import { formatMAC } from '../lib/format';
+import { formatMAC, updateNote } from '../lib/format';
 
 export function DeviceSettings({ d }: { d: Device }) {
   const manage = has(d.rights, R.Manage);
@@ -20,9 +20,12 @@ export function DeviceSettings({ d }: { d: Device }) {
   const [groups, setGroups] = useState<Group[]>([]);
   const [confirm, setConfirm] = useState<'block' | 'remove' | null>(null);
   const [busy, run] = useBusy();
-  const [latest, setLatest] = useState('');
+  const [upd, setUpd] = useState<UpdateInfo | null>(null);
+  const latest = upd?.latest ?? '';
+  const [checking, setChecking] = useState(false);
+  const checkNow = async () => { setChecking(true); try { setUpd(await get<UpdateInfo>('/api/update?refresh=1')); } catch (e) { errorToast(e); } finally { setChecking(false); } };
   useEffect(() => { setName(d.name); setNotes(d.notes ?? ''); }, [d.id]);
-  useEffect(() => { if (manage) get<Group[]>('/api/groups').then(setGroups).catch(() => {}); get<{ latest: string }>('/api/update').then((u) => setLatest(u.latest)).catch(() => {}); }, [d.id]);
+  useEffect(() => { if (manage) get<Group[]>('/api/groups').then(setGroups).catch(() => {}); get<UpdateInfo>('/api/update').then(setUpd).catch(() => {}); }, [d.id]);
   const save = async (body: Partial<Device> & Record<string, unknown>, msg = 'Saved') => {
     try { await patch(`/api/devices/${d.id}`, body); toast(msg); } catch (e) { errorToast(e); }
   };
@@ -97,7 +100,8 @@ export function DeviceSettings({ d }: { d: Device }) {
       {!d.wakeOnly && d.version && (
         <section class="card">
           <h2 class="t3">Rouse on this device</h2>
-          <Setting title={`Version ${d.version}`} desc={outdated ? `Version ${latest} is available.` : 'Up to date.'}>
+          <Setting title={`Version ${d.version}`} desc={outdated ? `Version ${latest} is available.` : updateNote(upd)}>
+            {!outdated && upd?.enabled && <Button loading={checking} onClick={checkNow}><RefreshCw size={18} />Check now</Button>}
             {outdated && <Button disabled={d.status !== 'online'} loading={busy} onClick={() => run(async () => { try { await post(`/api/devices/${d.id}/update`); toast('Updating. It will reconnect in a moment.'); } catch (e) { errorToast(e); } })}><CircleArrowUp size={18} />Update</Button>}
           </Setting>
         </section>
