@@ -8,6 +8,7 @@ import (
 	"image"
 	"os/exec"
 	"runtime"
+	"sync"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
@@ -18,24 +19,25 @@ import (
 )
 
 var (
-	user32               = windows.NewLazySystemDLL("user32.dll")
-	kernel32             = windows.NewLazySystemDLL("kernel32.dll")
-	sas                  = windows.NewLazySystemDLL("sas.dll")
-	procSendInput        = user32.NewProc("SendInput")
-	procGetSystemMetrics = user32.NewProc("GetSystemMetrics")
-	procSetDpiCtx        = user32.NewProc("SetProcessDpiAwarenessContext")
-	procOpenClipboard    = user32.NewProc("OpenClipboard")
-	procCloseClipboard   = user32.NewProc("CloseClipboard")
-	procEmptyClipboard   = user32.NewProc("EmptyClipboard")
-	procGetClipboardData = user32.NewProc("GetClipboardData")
-	procSetClipboardData = user32.NewProc("SetClipboardData")
-	procGlobalAlloc      = kernel32.NewProc("GlobalAlloc")
-	procGlobalLock       = kernel32.NewProc("GlobalLock")
-	procGlobalUnlock     = kernel32.NewProc("GlobalUnlock")
-	procSendSAS          = sas.NewProc("SendSAS")
-	procOpenInputDesktop = user32.NewProc("OpenInputDesktop")
-	procSetThreadDesktop = user32.NewProc("SetThreadDesktop")
-	procCloseDesktop     = user32.NewProc("CloseDesktop")
+	user32                = windows.NewLazySystemDLL("user32.dll")
+	kernel32              = windows.NewLazySystemDLL("kernel32.dll")
+	sas                   = windows.NewLazySystemDLL("sas.dll")
+	procSendInput         = user32.NewProc("SendInput")
+	procGetSystemMetrics  = user32.NewProc("GetSystemMetrics")
+	procSetDpiCtx         = user32.NewProc("SetProcessDpiAwarenessContext")
+	procOpenClipboard     = user32.NewProc("OpenClipboard")
+	procCloseClipboard    = user32.NewProc("CloseClipboard")
+	procEmptyClipboard    = user32.NewProc("EmptyClipboard")
+	procGetClipboardData  = user32.NewProc("GetClipboardData")
+	procSetClipboardData  = user32.NewProc("SetClipboardData")
+	procGlobalAlloc       = kernel32.NewProc("GlobalAlloc")
+	procGlobalLock        = kernel32.NewProc("GlobalLock")
+	procGlobalUnlock      = kernel32.NewProc("GlobalUnlock")
+	procSendSAS           = sas.NewProc("SendSAS")
+	procOpenInputDesktop  = user32.NewProc("OpenInputDesktop")
+	procSetThreadDesktop  = user32.NewProc("SetThreadDesktop")
+	procGetUserObjectInfo = user32.NewProc("GetUserObjectInformationW")
+	procCloseDesktop      = user32.NewProc("CloseDesktop")
 )
 
 // SendSAS is called by the service.
@@ -90,24 +92,42 @@ func (w *win) Monitors() ([]proto.Monitor, error) {
 }
 
 // attachInputDesktop switches this thread to the desktop receiving input
-// (needed after the screen locks / unlocks).
+// (the normal desktop, or the sign-in / lock / UAC screen). Called before
+// every capture and input, so the open handle is reused while the desktop
+// stays the same: a handle a thread uses can't be closed.
+var (
+	deskMu   sync.Mutex
+	deskName string
+	deskH    uintptr
+)
+
 func attachInputDesktop() {
 	h, _, _ := procOpenInputDesktop.Call(0, 0, 0x10000000 /*GENERIC_ALL*/)
-	if h != 0 {
-		procSetThreadDesktop.Call(h)
-		procCloseDesktop.Call(h)
+	if h == 0 {
+		return
 	}
+	var buf [64]uint16
+	var n uint32
+	procGetUserObjectInfo.Call(h, 2 /*UOI_NAME*/, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)*2), uintptr(unsafe.Pointer(&n)))
+	name := windows.UTF16ToString(buf[:])
+	deskMu.Lock()
+	defer deskMu.Unlock()
+	if name != "" && name == deskName && deskH != 0 {
+		procCloseDesktop.Call(h)
+		procSetThreadDesktop.Call(deskH)
+		return
+	}
+	procSetThreadDesktop.Call(h)
+	deskName, deskH = name, h // the old handle may still be in use by other threads; keep it
 }
 
 func (w *win) Capture(m proto.Monitor) (*image.RGBA, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	img, err := screenshot.CaptureRect(image.Rect(m.X, m.Y, m.X+m.W, m.Y+m.H))
-	if err != nil {
-		attachInputDesktop()
-		img, err = screenshot.CaptureRect(image.Rect(m.X, m.Y, m.X+m.W, m.Y+m.H))
-	}
-	return img, err
+	// Follow whichever desktop is showing: the normal one, or the sign-in /
+	// lock / UAC screen (only the SYSTEM screen helper is allowed to open those).
+	attachInputDesktop()
+	return screenshot.CaptureRect(image.Rect(m.X, m.Y, m.X+m.W, m.Y+m.H))
 }
 
 // INPUT structures (64-bit layout: type + 4 bytes padding + union of 32 bytes).
@@ -157,19 +177,19 @@ const (
 )
 
 func sendMouse(in mouseInput) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	in.typ = inputMouse
-	if r, _, _ := procSendInput.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in)); r == 0 {
-		attachInputDesktop()
-		procSendInput.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in))
-	}
+	attachInputDesktop() // the sign-in screen is a different desktop
+	procSendInput.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in))
 }
 
 func sendKey(in keybdInput) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	in.typ = inputKeyboard
-	if r, _, _ := procSendInput.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in)); r == 0 {
-		attachInputDesktop()
-		procSendInput.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in))
-	}
+	attachInputDesktop() // the sign-in screen is a different desktop
+	procSendInput.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in))
 }
 
 func metric(i int) int32 {
