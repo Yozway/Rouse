@@ -288,6 +288,8 @@ func (h *Hub) agentEvent(id string, e *proto.Event) {
 		h.systemAudit(id, "session.denied", e.User+" was denied "+sessLabel(e.SessKind)+" by the person at the device")
 	case "error":
 		h.systemAudit(id, "device.error", e.Detail)
+	case "auto_update":
+		h.systemAudit(id, "device.update", "Updating itself to "+e.Detail+" (automatic update)")
 	}
 	h.broadcastDeviceEvent(id, "agent_event", e)
 }
