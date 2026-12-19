@@ -264,6 +264,8 @@ type Tray interface {
 
 // HelperClient is the session helper process.
 type HelperClient struct {
+	// Dial connects to the service; nil means the normal session-helper pipe.
+	Dial func() (net.Conn, error)
 	UI   *LocalUI
 	Tray Tray
 	mux  *desktop.Mux
@@ -302,8 +304,12 @@ func (hc *HelperClient) Run() {
 	if CADHook == nil {
 		desktop.CADHook = func() { hc.send(ctl{T: "cad"}) }
 	}
+	dial := hc.Dial
+	if dial == nil {
+		dial = dialHelper
+	}
 	for {
-		c, err := dialHelper()
+		c, err := dial()
 		if err != nil {
 			if hc.Tray != nil {
 				hc.Tray.SetState("offline", "", "", proto.Privacy{})
@@ -385,4 +391,70 @@ func (hc *HelperClient) serve(c io.ReadWriteCloser) {
 			}
 		}
 	}
+}
+
+// ServeScreenHelpers accepts the SYSTEM screen helper on Windows. It can see
+// and control the sign-in and lock screens, which a helper running as the
+// signed-in person can't, so remote desktop prefers it. Prompts and the tray
+// still go through the person's own session helper.
+func (a *Agent) ServeScreenHelpers() error {
+	l, err := listenScreenHelper()
+	if err != nil {
+		return err
+	}
+	go func() {
+		<-a.stop
+		l.Close()
+	}()
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return err
+		}
+		go func(c net.Conn) {
+			h := &helperUI{a: a, mux: desktop.NewMux(c), waiters: map[string]chan ctl{}}
+			h.nextCh.Store(100)
+			h.ctl = h.mux.Chan(0)
+			go h.mux.Run()
+			for {
+				_, data, err := h.ctl.ReadMessage()
+				if err != nil {
+					break
+				}
+				var m ctl
+				if json.Unmarshal(data, &m) != nil {
+					continue
+				}
+				switch m.T {
+				case "hello":
+					h.user = "SYSTEM"
+					h.avail.Store([2]string{boolStr(m.OK), m.Text})
+					a.screen.Store(h)
+					a.sendHello()
+					log.Printf("screen helper connected")
+				case "avail":
+					h.avail.Store([2]string{boolStr(m.OK), m.Text})
+					a.sendHello()
+				case "cad":
+					a.helperMessage(h, m)
+				}
+			}
+			h.mux.Close()
+			if a.screen.CompareAndSwap(h, nil) {
+				a.sendHello()
+			}
+			log.Printf("screen helper disconnected")
+		}(c)
+	}
+}
+
+// desktopUI picks who serves remote desktop: the screen helper when it's
+// connected and working, otherwise the person's session helper.
+func (a *Agent) desktopUI() UI {
+	if h := a.screen.Load(); h != nil {
+		if ok, _ := h.DesktopAvailable(); ok {
+			return h
+		}
+	}
+	return a.getUI()
 }

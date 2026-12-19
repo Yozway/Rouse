@@ -187,11 +187,14 @@ export function Viewer({ d }: { d: Device }) {
 
   // Pointer input.
   useEffect(() => {
-    const el = canvas.current;
-    if (!el || phase !== 'live' || readOnly) return;
+    const cv = canvas.current;
+    // On phones the whole dark area around the picture works as a touchpad,
+    // not just the picture itself; with a mouse only the picture takes input.
+    const el = touch ? screen.current : cv;
+    if (!el || !cv || phase !== 'live' || readOnly) return;
     const norm = (e: { clientX: number; clientY: number }) => {
-      const r = el.getBoundingClientRect();
-      return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+      const r = cv.getBoundingClientRect();
+      return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
     };
     let pending: { x: number; y: number } | null = null, raf = 0;
     const flush = () => { raf = 0; if (pending) { send({ t: 'mm', ...pending }); pending = null; } };
@@ -220,6 +223,7 @@ export function Viewer({ d }: { d: Device }) {
       // fingers that drift apart don't turn into a zoom (which used to swallow the scroll).
       let t0 = 0, moved = false, twoMoved = false, lastScrollY = 0, longT = 0, dragging = false, pinch0 = 0, zoom0 = zoomRef.current, mid0 = 0, two: 'none' | 'scroll' | 'pinch' = 'none';
       on('pointerdown', (e) => {
+        if ((e.target as Element).closest?.('button, a, input, .scroll-strip')) return; // overlay controls keep working
         e.preventDefault(); el.setPointerCapture(e.pointerId);
         pts.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
         if (pts.size === 1) {
@@ -252,7 +256,7 @@ export function Viewer({ d }: { d: Device }) {
           return;
         }
         if (mode === 'trackpad' && !android) {
-          const r = el.getBoundingClientRect();
+          const r = cv.getBoundingClientRect();
           setCursor((c) => { const n = { x: Math.max(0, Math.min(1, c.x + (dx * 1.6) / r.width)), y: Math.max(0, Math.min(1, c.y + (dy * 1.6) / r.height)) }; move(n); return n; });
         } else if (!android) { const n = norm(e); setCursor(n); move(n); }
       });
@@ -263,7 +267,7 @@ export function Viewer({ d }: { d: Device }) {
         pts.delete(e.pointerId);
         clearTimeout(longT);
         const dt = performance.now() - t0;
-        if (android && count === 1) { const r = el.getBoundingClientRect(); androidGesture({ x: (p.sx - r.left) / r.width, y: (p.sy - r.top) / r.height, t: t0 }, norm(e)); return; }
+        if (android && count === 1) { androidGesture({ ...norm({ clientX: p.sx, clientY: p.sy }), t: t0 }, norm(e)); return; }
         if (count === 2 && pts.size === 1 && !twoMoved && dt < 300) { send({ t: 'md', b: 2 }); send({ t: 'mu', b: 2 }); return; }
         if (pts.size > 0) return;
         if (dragging) { send({ t: 'mu', b: 0 }); dragging = false; return; }

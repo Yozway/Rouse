@@ -229,7 +229,7 @@ func (a *Agent) ServeDesktop(c desktop.Conn, ticket string) {
 	if t.ReadOnly {
 		kind = "desktop-view"
 	}
-	if ok, note := a.getUI().DesktopAvailable(); !ok {
+	if ok, note := a.desktopUI().DesktopAvailable(); !ok {
 		sendErr(c, note)
 		return
 	}
@@ -241,7 +241,7 @@ func (a *Agent) ServeDesktop(c desktop.Conn, ticket string) {
 	stop := func() { once.Do(func() { c.Close() }) }
 	id := a.addSession("desktop", t.UserName, t.SessionID, stop)
 	defer a.endSession(id)
-	_ = a.getUI().Desktop(c, desktop.Options{ReadOnly: t.ReadOnly})
+	_ = a.desktopUI().Desktop(c, desktop.Options{ReadOnly: t.ReadOnly})
 	stop()
 }
 

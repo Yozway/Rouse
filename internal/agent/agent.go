@@ -32,6 +32,7 @@ import (
 
 // Agent is one running agent.
 type Agent struct {
+	screen  atomic.Pointer[helperUI] // Windows: SYSTEM screen helper, if running
 	Cfg     *config.Agent
 	Key     *secure.KeyPair
 	Version string
@@ -327,7 +328,7 @@ func (a *Agent) send(t, id string, v any) {
 func (a *Agent) hello() proto.Hello {
 	addr, macs := Addresses()
 	hn, _ := os.Hostname()
-	ui := a.getUI()
+	ui := a.desktopUI()
 	dOK, dNote := ui.DesktopAvailable()
 	caps := proto.Capabilities{
 		Desktop: dOK, DesktopNote: dNote, Codecs: []string{"jpeg"},

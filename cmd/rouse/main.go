@@ -106,6 +106,8 @@ func main() {
 		err = cmdDoctor(args)
 	case "session-helper":
 		runHelper()
+	case "screen-helper":
+		runScreenHelper()
 	case "version", "--version", "-v":
 		fmt.Println("rouse", version, runtime.GOOS+"/"+runtime.GOARCH)
 	case "help", "--help", "-h":
@@ -262,6 +264,7 @@ func run(ctx context.Context, mode string, f runFlags) error {
 				log.Printf("session helper socket: %v", err)
 			}
 		}()
+		startScreenHelper(a)
 	} else {
 		a.SetUI(&agent.LocalUI{})
 	}
