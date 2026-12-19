@@ -68,6 +68,7 @@ func (h *Hub) Handler(agentMux func(*http.ServeMux)) http.Handler {
 	mux.HandleFunc("POST /api/devices/{id}/power", auth(h.apiPower))
 	mux.HandleFunc("POST /api/devices/{id}/sessions", auth(h.apiSession))
 	mux.HandleFunc("POST /api/devices/{id}/update", auth(h.apiUpdateDevice))
+	mux.HandleFunc("POST /api/devices/{id}/autoupdate", auth(h.apiAutoUpdate))
 	mux.HandleFunc("GET /api/devices/{id}/messages", auth(h.apiMessages))
 	mux.HandleFunc("POST /api/devices/{id}/messages", auth(h.apiSendMessage))
 

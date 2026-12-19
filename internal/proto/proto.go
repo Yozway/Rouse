@@ -31,6 +31,8 @@ type Capabilities struct {
 	GPU         bool     `json:"gpu"`
 	Battery     bool     `json:"battery"`
 	Shells      []string `json:"shells,omitempty"`
+	// AutoUpdate: this device installs new versions by itself (nil: it can't).
+	AutoUpdate *bool `json:"autoUpdate,omitempty"`
 }
 
 // Addresses where the agent's own HTTP listener can be reached.
@@ -162,6 +164,7 @@ type Command struct {
 	Script    string `json:"script,omitempty"`
 	Timeout   int    `json:"timeout,omitempty"` // seconds
 	User      string `json:"user,omitempty"`    // who asked (shown in consent prompts)
+	On        *bool  `json:"on,omitempty"`      // autoupdate: turn on or off
 }
 
 // Result is the agent's answer to a Command.

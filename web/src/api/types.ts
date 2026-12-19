@@ -2,6 +2,8 @@
 export type Status = 'online' | 'offline' | 'asleep' | 'waking';
 
 export interface Capabilities {
+  /** Present when the device can update itself; true when its automatic updates are on. */
+  autoUpdate?: boolean;
   desktop: boolean; desktopNote?: string; codecs?: string[]; terminal: boolean; files: boolean;
   power: string[] | null; wake: boolean; message: boolean; gpu: boolean; battery: boolean; shells?: string[];
 }

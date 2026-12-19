@@ -427,6 +427,38 @@ func (h *Hub) apiUpdateDevice(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
+// POST /api/devices/{id}/autoupdate {on} — the device's "Update automatically" switch.
+func (h *Hub) apiAutoUpdate(w http.ResponseWriter, r *http.Request) {
+	d, err := h.device(r, store.RManage)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	var in struct {
+		On bool `json:"on"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	a := h.agent(d.ID)
+	if a == nil {
+		writeErr(w, errOffline)
+		return
+	}
+	res, err := a.call(proto.Command{Action: "autoupdate", On: &in.On, User: displayName(ctxOf(r).User)}, 15*time.Second)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if !res.OK {
+		writeErr(w, errf(409, "autoupdate_failed", res.Error, ""))
+		return
+	}
+	h.audit(r, d.ID, "device.autoupdate", map[bool]string{true: "Automatic updates on", false: "Automatic updates off"}[in.On])
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
 // ---- messages / chat ----
 
 // GET /api/devices/{id}/messages

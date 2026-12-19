@@ -188,6 +188,7 @@ func (a *Agent) hubURLs() []string {
 // Run keeps the hub connection alive until Stop.
 func (a *Agent) Run() {
 	go a.metricsLoop()
+	go a.autoUpdateLoop()
 	backoff := time.Second
 	idx := 0
 	for {
@@ -333,7 +334,8 @@ func (a *Agent) hello() proto.Hello {
 	caps := proto.Capabilities{
 		Desktop: dOK, DesktopNote: dNote, Codecs: []string{"jpeg"},
 		Terminal: true, Files: true, Power: power.Supported(), Wake: true, Message: true,
-		Shells: term.Shells(),
+		Shells:     term.Shells(),
+		AutoUpdate: a.autoUpdateCap(),
 	}
 	if runtime.GOOS == "android" {
 		caps.Codecs = []string{"h264"}
@@ -521,6 +523,18 @@ func (a *Agent) command(c proto.Command) proto.Result {
 		return r
 	case "uninstall":
 		go uninstallSelf()
+		return proto.Result{OK: true}
+	case "autoupdate":
+		if c.On == nil || runtime.GOOS == "android" {
+			return proto.Result{Error: "This device can't update itself."}
+		}
+		a.mu.Lock()
+		a.Cfg.AutoUpdate = *c.On
+		a.mu.Unlock()
+		if err := a.Cfg.Save(); err != nil {
+			return proto.Result{Error: err.Error()}
+		}
+		a.sendHello()
 		return proto.Result{OK: true}
 	case "update":
 		go func() {

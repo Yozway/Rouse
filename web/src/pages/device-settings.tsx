@@ -104,6 +104,12 @@ export function DeviceSettings({ d }: { d: Device }) {
             {!outdated && upd?.enabled && <Button loading={checking} onClick={checkNow}><RefreshCw size={18} />Check now</Button>}
             {outdated && <Button disabled={d.status !== 'online'} loading={busy} onClick={() => run(async () => { try { await post(`/api/devices/${d.id}/update`); toast('Updating. It will reconnect in a moment.'); } catch (e) { errorToast(e); } })}><CircleArrowUp size={18} />Update</Button>}
           </Setting>
+          {d.capabilities?.autoUpdate !== undefined && (
+            <Setting title="Update automatically" desc="Installs new versions between 2 and 5 AM (this device's time), only when nobody is connected. Each update shows in Activity.">
+              <Switch label="Update automatically" checked={!!d.capabilities.autoUpdate} disabled={d.status !== 'online' || !manage}
+                onChange={(on) => run(async () => { try { await post(`/api/devices/${d.id}/autoupdate`, { on }); toast(on ? 'Automatic updates on' : 'Automatic updates off'); } catch (e) { errorToast(e); } })} />
+            </Setting>
+          )}
         </section>
       )}
 

@@ -47,11 +47,13 @@ type Agent struct {
 	Name      string        `json:"name,omitempty"`
 	Mode      string        `json:"mode,omitempty"` // "hub" or "agent"
 	Privacy   proto.Privacy `json:"privacy"`
-	FileRoots []string      `json:"fileRoots,omitempty"`
-	Bind      []string      `json:"bind,omitempty"` // override listen addresses
-	Port      int           `json:"port,omitempty"`
-	TermUser  string        `json:"termUser,omitempty"` // Linux/macOS: run terminals as this user
-	HubURLs   []string      `json:"hubUrls,omitempty"`  // alternates (MagicDNS, Tailscale IP, LAN IP)
+	// AutoUpdate installs new releases at night when nobody is connected.
+	AutoUpdate bool     `json:"autoUpdate,omitempty"`
+	FileRoots  []string `json:"fileRoots,omitempty"`
+	Bind       []string `json:"bind,omitempty"` // override listen addresses
+	Port       int      `json:"port,omitempty"`
+	TermUser   string   `json:"termUser,omitempty"` // Linux/macOS: run terminals as this user
+	HubURLs    []string `json:"hubUrls,omitempty"`  // alternates (MagicDNS, Tailscale IP, LAN IP)
 
 	path string
 	mu   sync.Mutex
