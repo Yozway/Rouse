@@ -209,7 +209,7 @@ func run(ctx context.Context, mode string, f runFlags) error {
 	if mode == "hub" || mode == "peer" {
 		opt := hub.Options{DataDir: f.data, Version: version, Port: cfg.Port, Dev: f.dev, FakeDevs: f.fakeDevs, WebFS: webui.FS(), LocalAuth: localAuthSecret(f.data)}
 		if mode == "peer" {
-			opt.PeerMode, opt.Tailnet = true, tailnet.New()
+			opt.PeerMode, opt.Tailnet = true, tailnet.Shared()
 		}
 		h, err := hub.New(opt)
 		if err != nil {

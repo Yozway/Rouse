@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -60,12 +61,21 @@ var ErrUnavailable = errors.New("Tailscale isn't running on this device")
 
 // CLI talks to the local tailscaled through the tailscale command.
 type CLI struct {
-	Bin string
+	find func() []command // ways to run tailscale here, best first
 
+	pickMu sync.Mutex // one search for a working command at a time
 	mu     sync.Mutex
+	cmd    *command // the one that last worked
 	status *Status
 	stAt   time.Time
 	who    map[string]whoEntry
+}
+
+// command is one way to run tailscale. Some computers have several (the Mac
+// app and Homebrew's, say) and only one of them reaches the running Tailscale.
+type command struct {
+	argv []string // program, then any arguments that come before tailscale's own
+	uid  int      // run as this user; 0 = as ourselves
 }
 
 type whoEntry struct {
@@ -74,35 +84,47 @@ type whoEntry struct {
 	at  time.Time
 }
 
-// New finds the tailscale command for this platform.
+// New returns a client that finds the tailscale command when it's first needed.
 func New() *CLI {
-	return &CLI{Bin: findBin(), who: map[string]whoEntry{}}
+	return &CLI{find: findCommands, who: map[string]whoEntry{}}
 }
 
-func findBin() string {
+// Shared is the client for this process, so everything reuses one cache.
+var Shared = sync.OnceValue(New)
+
+func findCommands() []command {
 	switch runtime.GOOS {
 	case "windows":
 		for _, p := range []string{os.Getenv("ProgramFiles") + `\Tailscale\tailscale.exe`, `C:\Program Files\Tailscale\tailscale.exe`} {
 			if _, err := os.Stat(p); err == nil {
-				return p
+				return []command{{argv: []string{p}}}
 			}
 		}
 	case "darwin":
-		if _, err := os.Stat("/Applications/Tailscale.app/Contents/MacOS/Tailscale"); err == nil {
-			return "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+		if cs := macCommands(); len(cs) > 0 {
+			return cs
 		}
 	}
 	if p, err := exec.LookPath("tailscale"); err == nil {
-		return p
+		return []command{{argv: []string{p}}}
 	}
-	return "tailscale"
+	return nil
 }
 
-func (c *CLI) run(ctx context.Context, args ...string) ([]byte, error) {
+// cliEnv makes Tailscale's Mac app act as the command line tool. Without it the
+// app guesses from TERM, SHLVL and the like, which a background service doesn't
+// have, and tries to open its window instead of answering.
+const cliEnv = "TAILSCALE_BE_CLI=1"
+
+func (c command) run(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, c.Bin, args...)
+	argv := append(append([]string(nil), c.argv...), args...)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Env = append(os.Environ(), cliEnv)
+	cmd.WaitDelay = time.Second // don't hang on a child that keeps the output open
 	hide(cmd)
+	runAs(cmd, c.uid)
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
@@ -112,6 +134,50 @@ func (c *CLI) run(ctx context.Context, args ...string) ([]byte, error) {
 		return nil, ErrUnavailable
 	}
 	return out, nil
+}
+
+// refresh asks for the status, trying the command that worked last time first
+// and then every other one, and remembers which one answered.
+func (c *CLI) refresh(ctx context.Context) (*Status, error) {
+	c.pickMu.Lock()
+	defer c.pickMu.Unlock()
+	c.mu.Lock()
+	last, st, at := c.cmd, c.status, c.stAt
+	c.mu.Unlock()
+	if st != nil && time.Since(at) < statusTTL { // someone else just did
+		return st, nil
+	}
+	var tries []command
+	if last != nil {
+		tries = append(tries, *last)
+	}
+	for _, cm := range c.find() {
+		if last == nil || !reflect.DeepEqual(cm, *last) {
+			tries = append(tries, cm)
+		}
+	}
+	// Finding the right command may take several tries; don't let one slow one
+	// use up the caller's time and hide the others.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	for _, cm := range tries {
+		out, err := cm.run(ctx, "status", "--json")
+		if err != nil {
+			continue
+		}
+		st, err := ParseStatus(out)
+		if err != nil {
+			continue
+		}
+		c.mu.Lock()
+		c.cmd, c.status, c.stAt = &cm, st, time.Now()
+		c.mu.Unlock()
+		return st, nil
+	}
+	c.mu.Lock()
+	c.cmd, c.status = nil, nil
+	c.mu.Unlock()
+	return nil, ErrUnavailable
 }
 
 type rawNode struct {
@@ -165,27 +231,17 @@ func itoa(n int64) string {
 	return string(b)
 }
 
+const statusTTL = 10 * time.Second
+
 // Status returns this device and its peers (cached for 10 s).
 func (c *CLI) Status(ctx context.Context) (*Status, error) {
 	c.mu.Lock()
-	if c.status != nil && time.Since(c.stAt) < 10*time.Second {
-		st := c.status
-		c.mu.Unlock()
+	st, at := c.status, c.stAt
+	c.mu.Unlock()
+	if st != nil && time.Since(at) < statusTTL {
 		return st, nil
 	}
-	c.mu.Unlock()
-	out, err := c.run(ctx, "status", "--json")
-	if err != nil {
-		return nil, err
-	}
-	st, err := ParseStatus(out)
-	if err != nil {
-		return nil, err
-	}
-	c.mu.Lock()
-	c.status, c.stAt = st, time.Now()
-	c.mu.Unlock()
-	return st, nil
+	return c.refresh(ctx)
 }
 
 // ParseWhoIs turns `tailscale whois --json` into an Identity.
@@ -229,8 +285,20 @@ func (c *CLI) WhoIs(ctx context.Context, ip string) (*Identity, error) {
 		c.mu.Unlock()
 		return e.id, e.err
 	}
+	cmd := c.cmd
 	c.mu.Unlock()
-	out, err := c.run(ctx, "whois", "--json", ip)
+	if cmd == nil {
+		if _, err := c.refresh(ctx); err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		cmd = c.cmd
+		c.mu.Unlock()
+		if cmd == nil {
+			return nil, ErrUnavailable
+		}
+	}
+	out, err := cmd.run(ctx, "whois", "--json", ip)
 	var id *Identity
 	if err == nil {
 		id, err = ParseWhoIs(out)

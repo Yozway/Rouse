@@ -1,0 +1,27 @@
+name: Mac files
+
+# Hosted Mac runners are often unavailable, and then a release goes out without its Mac files
+# and nobody can install Rouse on a Mac. This looks every 3 hours and retries the release's Mac job.
+on:
+  schedule:
+    - cron: '41 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retry the Mac build if the latest release has no Mac files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          files=$(gh release view --json assets --jq '[.assets[].name | select(startswith("rouse-darwin-"))] | length')
+          [ "$files" -lt 2 ] || { echo "The latest release has its Mac files."; exit 0; }
+          read -r id status < <(gh run list --workflow release.yml --limit 1 --json databaseId,status --jq '.[] | "\(.databaseId) \(.status)"')
+          [ "$status" = completed ] || { echo "Run $id is still going."; exit 0; }
+          gh run rerun "$id" --failed

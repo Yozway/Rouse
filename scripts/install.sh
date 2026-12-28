@@ -61,7 +61,18 @@ trap 'rm -rf "$TMP"' EXIT
 fetch() { if command -v curl >/dev/null 2>&1; then curl -fsSL "$1" -o "$2"; else wget -qO "$2" "$1"; fi; }
 
 say "Downloading Rouse for $OS/$ARCH…"
-fetch "$BASE/$ASSET" "$TMP/rouse" || die "Couldn't download $ASSET. Check the internet connection."
+if ! fetch "$BASE/$ASSET" "$TMP/rouse" 2>/dev/null; then
+  # Mac files are added to a release a while after the others. Until then, use
+  # the newest release that has this computer's file; Rouse updates itself later.
+  OLD=""
+  if [ "$VERSION" = latest ] && fetch "https://api.github.com/repos/$REPO/releases?per_page=30" "$TMP/releases"; then
+    OLD=$(tr ',' '\n' < "$TMP/releases" | sed -n 's|.*"browser_download_url": *"\([^"]*\)/'"$ASSET"'".*|\1|p' | head -n 1)
+  fi
+  [ -n "$OLD" ] || die "Couldn't download $ASSET. Check the internet connection."
+  BASE="$OLD"
+  say "The newest release has no file for this computer yet. Using ${BASE##*/} instead."
+  fetch "$BASE/$ASSET" "$TMP/rouse" || die "Couldn't download $ASSET. Check the internet connection."
+fi
 fetch "$BASE/SHA256SUMS.txt" "$TMP/SHA256SUMS.txt" || die "Couldn't download the checksum list."
 WANT=$(grep " $ASSET\$" "$TMP/SHA256SUMS.txt" | awk '{print $1}')
 [ -n "$WANT" ] || die "$ASSET isn't listed in SHA256SUMS.txt."
@@ -88,6 +99,12 @@ if [ "$OS" = darwin ]; then
 PLIST
   xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
   codesign --force --deep -s - "$APP" 2>/dev/null || true
+  # If the Mac's firewall is on, let your other devices reach Rouse.
+  FW=/usr/libexec/ApplicationFirewall/socketfilterfw
+  if [ -x "$FW" ]; then
+    "$FW" --add "$APP/Contents/MacOS/rouse" >/dev/null 2>&1 || true
+    "$FW" --unblockapp "$APP/Contents/MacOS/rouse" >/dev/null 2>&1 || true
+  fi
   mkdir -p "$BIN_DIR"
   ln -sf "$APP/Contents/MacOS/rouse" "$BIN_DIR/rouse"
 else

@@ -9,6 +9,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"strings"
@@ -79,6 +80,10 @@ func (h *Hub) whoIsCaller(r *http.Request) (*tailnet.Identity, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	id, err := h.opt.Tailnet.WhoIs(ctx, ip.String())
+	if errors.Is(err, tailnet.ErrUnavailable) {
+		return nil, errf(503, "tailscale_off", h.selfName()+" can't check who you are with Tailscale.",
+			"Your sign-in is fine. On "+h.selfName()+", check that Tailscale is open and connected, then run `rouse doctor`.")
+	}
 	if err != nil || id == nil {
 		return nil, errNotTailnet
 	}

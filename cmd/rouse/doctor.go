@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/yozway/rouse/internal/agent"
 	"github.com/yozway/rouse/internal/config"
 	"github.com/yozway/rouse/internal/desktop"
+	"github.com/yozway/rouse/internal/tailnet"
 	"github.com/yozway/rouse/internal/term"
 	"github.com/yozway/rouse/internal/wol"
 )
@@ -31,6 +33,15 @@ func cmdDoctor(args []string) error {
 		ok("Tailscale is connected (" + strings.Join(ad.Tailscale, ", ") + ")")
 	} else {
 		bad("Tailscale isn't connected on this device", "Install Tailscale from tailscale.com/download and sign in with the same account as your other devices.")
+	}
+	if len(ad.Tailscale) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		if st, err := tailnet.Shared().Status(ctx); err == nil {
+			ok("Rouse signs you in as " + st.Self.Login)
+		} else {
+			bad("Rouse can't ask Tailscale who you are, so nobody can sign in here", "Open the Tailscale app and check it says Connected. If it does, update Tailscale and Rouse.")
+		}
+		cancel()
 	}
 	if ad.MagicDNS != "" {
 		ok("MagicDNS name: " + ad.MagicDNS)
