@@ -36,3 +36,18 @@ sudo tailscale serve --bg 8765
 Tailscale prints an address like `https://my-hub.tail1234.ts.net`. Use that from now on. HTTPS lets the dashboard install as an app everywhere and keeps the clipboard buttons working in every browser.
 
 > Plain `http://` over Tailscale is fine too: Tailscale already encrypts everything.
+
+## Copy and paste between computers
+
+While you control another computer from a desktop browser, the last thing you copied wins, whichever computer you copied it on:
+
+- **Your computer → the remote one:** copy as usual, click the remote screen, press **Ctrl+V** (⌘V on a Mac). This works for text, screenshots and files. Bigger files show their progress at the bottom of the screen and are pasted when they arrive.
+- **The remote one → your computer:** copy text on the remote screen, then paste on your computer. For files, use the device's **Files** tab.
+
+Good to know:
+
+- Pasting files with Ctrl+V works on Windows. On Mac, Linux and Android the files are saved in **Downloads › Rouse** on that device instead.
+- On Windows, pasting into a folder moves the files there. If you paste into an app instead, such as a chat, a copy stays in **Downloads › Rouse**.
+- Folders can't be pasted. Zip them first.
+- Text can be up to 1 MB. Send longer text as a file.
+- Pasting files needs the **Files** right. Both devices need Rouse v0.11.0 or newer.

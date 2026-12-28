@@ -90,7 +90,7 @@ func (s *session) serveEncoded() error {
 		case "kd":
 			e.Key(msg.Code, true)
 		case "clip":
-			_ = e.SetClipboard(msg.Text)
+			s.setClip(e, msg.Text)
 		}
 		_ = time.Now
 	}

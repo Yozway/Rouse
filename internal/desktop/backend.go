@@ -40,6 +40,18 @@ type Clipboard interface {
 	SetClipboard(string) error
 }
 
+// FileClipboard is implemented by backends that can put files on the
+// clipboard, so that a paste drops them into the focused folder or app.
+type FileClipboard interface {
+	SetClipboardFiles(paths []string) error
+}
+
+// ClipboardStater is implemented by backends that can tell cheaply whether
+// the clipboard changed, whatever it holds.
+type ClipboardStater interface {
+	ClipboardState() (seq uint32, empty bool)
+}
+
 // Encoded is a source that produces H.264 itself (Android MediaCodec).
 type Encoded interface {
 	Monitors() ([]proto.Monitor, error)

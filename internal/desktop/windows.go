@@ -3,7 +3,6 @@
 package desktop
 
 import (
-	"errors"
 	"fmt"
 	"image"
 	"os/exec"
@@ -25,14 +24,6 @@ var (
 	procSendInput         = user32.NewProc("SendInput")
 	procGetSystemMetrics  = user32.NewProc("GetSystemMetrics")
 	procSetDpiCtx         = user32.NewProc("SetProcessDpiAwarenessContext")
-	procOpenClipboard     = user32.NewProc("OpenClipboard")
-	procCloseClipboard    = user32.NewProc("CloseClipboard")
-	procEmptyClipboard    = user32.NewProc("EmptyClipboard")
-	procGetClipboardData  = user32.NewProc("GetClipboardData")
-	procSetClipboardData  = user32.NewProc("SetClipboardData")
-	procGlobalAlloc       = kernel32.NewProc("GlobalAlloc")
-	procGlobalLock        = kernel32.NewProc("GlobalLock")
-	procGlobalUnlock      = kernel32.NewProc("GlobalUnlock")
 	procSendSAS           = sas.NewProc("SendSAS")
 	procOpenInputDesktop  = user32.NewProc("OpenInputDesktop")
 	procSetThreadDesktop  = user32.NewProc("SetThreadDesktop")
@@ -260,51 +251,6 @@ func (w *win) CtrlAltDel() {
 		return
 	}
 	_ = SendSAS()
-}
-
-const cfUnicodeText = 13
-
-func (w *win) GetClipboard() (string, error) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	if r, _, _ := procOpenClipboard.Call(0); r == 0 {
-		return "", errors.New("clipboard busy")
-	}
-	defer procCloseClipboard.Call()
-	h, _, _ := procGetClipboardData.Call(cfUnicodeText)
-	if h == 0 {
-		return "", nil
-	}
-	p, _, _ := procGlobalLock.Call(h)
-	if p == 0 {
-		return "", nil
-	}
-	defer procGlobalUnlock.Call(h)
-	return windows.UTF16PtrToString((*uint16)(unsafe.Add(nil, p))), nil
-}
-
-func (w *win) SetClipboard(s string) error {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	u, err := syscall.UTF16FromString(s)
-	if err != nil {
-		return err
-	}
-	if r, _, _ := procOpenClipboard.Call(0); r == 0 {
-		return errors.New("clipboard busy")
-	}
-	defer procCloseClipboard.Call()
-	procEmptyClipboard.Call()
-	size := uintptr(len(u) * 2)
-	h, _, _ := procGlobalAlloc.Call(0x0002 /*GMEM_MOVEABLE*/, size)
-	if h == 0 {
-		return errors.New("out of memory")
-	}
-	p, _, _ := procGlobalLock.Call(h)
-	copy(unsafe.Slice((*uint16)(unsafe.Add(nil, p)), len(u)), u)
-	procGlobalUnlock.Call(h)
-	procSetClipboardData.Call(cfUnicodeText, h)
-	return nil
 }
 
 func (w *win) Close() {}

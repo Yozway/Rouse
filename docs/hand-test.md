@@ -35,6 +35,8 @@ Legend: **W** Windows · **L** Linux X11 · **LW** Linux Wayland · **M** macOS 
 
 ## 5. Remote desktop
 - [ ] W: control from desktop Chrome, mouse/keyboard/wheel/clipboard both ways, Ctrl+Alt+Del button
+- [ ] W → W copy and paste with Ctrl+C / Ctrl+V: text from local to remote and back; a file and several files from Explorer into a remote folder; a screenshot (Win+Shift+S) into remote Paint
+- [ ] W: copy a picture on the remote and paste it on the remote → it stays the remote's picture
 - [ ] W: multi-monitor switch; high-DPI scaling correct
 - [ ] W with ffmpeg: stats show H.264 and hardware encoder; without ffmpeg: JPEG
 - [ ] W UAC prompt while connected: note whether it is visible and clickable (login-screen control is not promised in v1)

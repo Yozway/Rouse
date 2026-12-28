@@ -64,6 +64,8 @@ type in struct {
 	Codec   string  `json:"codec"`
 	MaxW    int     `json:"maxW"`
 	A       string  `json:"a"`
+
+	Paths []string `json:"paths"`
 }
 
 type session struct {
@@ -82,6 +84,7 @@ type session struct {
 	monitors []proto.Monitor
 	pressed  map[string]bool
 	buttons  map[int]bool
+	clip     clipState
 	stats    struct{ frames, bytes atomic.Int64 }
 }
 
@@ -145,7 +148,7 @@ func Serve(c Conn, opt Options) error {
 		codec = "h264"
 	}
 	m := mons[s.mon.Load()]
-	s.sendJSON(map[string]any{"t": "hello", "monitors": mons, "mon": s.mon.Load(), "w": m.W, "h": m.H, "codec": codec, "readOnly": opt.ReadOnly, "encoder": EncoderName()})
+	s.sendJSON(map[string]any{"t": "hello", "monitors": mons, "mon": s.mon.Load(), "w": m.W, "h": m.H, "codec": codec, "readOnly": opt.ReadOnly, "encoder": EncoderName(), "clipFiles": canPasteFiles(b)})
 
 	go s.clipboardWatch(b)
 	go s.statsLoop()
@@ -170,7 +173,7 @@ func Serve(c Conn, opt Options) error {
 			return err
 		}
 		m := s.monitors[s.mon.Load()]
-		s.sendJSON(map[string]any{"t": "hello", "monitors": s.monitors, "mon": s.mon.Load(), "w": m.W, "h": m.H, "codec": map[bool]string{true: "h264", false: "jpeg"}[useH264], "readOnly": opt.ReadOnly, "encoder": EncoderName()})
+		s.sendJSON(map[string]any{"t": "hello", "monitors": s.monitors, "mon": s.mon.Load(), "w": m.W, "h": m.H, "codec": map[bool]string{true: "h264", false: "jpeg"}[useH264], "readOnly": opt.ReadOnly, "encoder": EncoderName(), "clipFiles": canPasteFiles(b)})
 	}
 }
 
@@ -243,10 +246,9 @@ func (s *session) readLoop(inp Input, clip Clipboard) {
 		case "cad":
 			inp.CtrlAltDel()
 		case "clip":
-			if len(m.Text) < 1<<20 {
-				_ = clip.SetClipboard(m.Text)
-				lastClip.Store(m.Text)
-			}
+			s.setClip(clip, m.Text)
+		case "clipfiles":
+			s.setClipFiles(clip, m.Paths)
 		}
 	}
 }
@@ -289,29 +291,6 @@ func clamp01(v float64) float64 {
 		return 1
 	}
 	return v
-}
-
-var lastClip atomic.Value
-
-func (s *session) clipboardWatch(clip Clipboard) {
-	t := time.NewTicker(time.Second)
-	defer t.Stop()
-	for {
-		select {
-		case <-s.done:
-			return
-		case <-t.C:
-			txt, err := clip.GetClipboard()
-			if err != nil || txt == "" || len(txt) > 1<<20 {
-				continue
-			}
-			if prev, _ := lastClip.Load().(string); prev == txt {
-				continue
-			}
-			lastClip.Store(txt)
-			s.sendJSON(map[string]string{"t": "clip", "text": txt})
-		}
-	}
 }
 
 func (s *session) statsLoop() {

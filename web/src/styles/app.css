@@ -443,6 +443,8 @@ textarea.input { padding: var(--s3); min-height: 120px; resize: vertical; line-h
 .mbar .keybar button { background: #1A1E27; border-color: #262B36; color: #EEF0F4; }
 .vcursor { position: absolute; z-index: 3; width: 18px; height: 18px; pointer-events: none; margin: -2px 0 0 -2px; }
 .hint-exit { position: absolute; z-index: 4; right: var(--s3); bottom: var(--s3); font-size: 12px; padding: 4px 8px; border-radius: 6px; background: rgb(0 0 0 / .6); color: #A3AAB8; }
+.xfer { position: absolute; z-index: 6; left: 50%; bottom: var(--s6); transform: translateX(-50%); display: flex; align-items: center; gap: var(--s3); max-width: min(90vw, 420px); font-size: 14px; padding: var(--s2) var(--s2) var(--s2) var(--s4); border-radius: var(--r-md); background: rgb(0 0 0 / .8); color: #EEF0F4; }
+.xfer button { min-height: 32px; padding: 0 var(--s3); border-radius: 6px; border: 0; background: rgb(255 255 255 / .14); color: inherit; cursor: pointer; }
 .stage .scrim { user-select: text; -webkit-user-select: text; touch-action: auto; color: var(--text-1); }
 textarea.input.dictate { min-height: 180px; font-size: 17px; line-height: 26px; }
 .dictate-opt { gap: var(--s2); align-items: center; cursor: pointer; }

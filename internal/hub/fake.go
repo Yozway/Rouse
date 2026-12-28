@@ -238,7 +238,7 @@ func (d *fakeDevice) serve(kind string, c desktop.Conn, ticket string) {
 }
 
 func (d *fakeDevice) files() http.Handler {
-	sb := &files.Sandbox{Roots: []string{d.dir}}
+	sb := &files.Sandbox{Roots: []string{d.dir}, Home: func() (string, error) { return d.dir, nil }}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/session" {
 			writeJSON(w, 200, map[string]any{"token": "fake", "readOnly": false})
