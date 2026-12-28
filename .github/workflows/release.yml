@@ -178,7 +178,9 @@ jobs:
       - name: Build (Intel, and Apple Silicon cross-compiled)
         env:
           GOOS: darwin
-          MACOSX_DEPLOYMENT_TARGET: '13.0' # oldest macOS we support, not the runner's
+          # Oldest macOS we support. Otherwise the files are marked for the runner's macOS only.
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+          CGO_CFLAGS: -O2 -g -mmacosx-version-min=13.0
           CGO_ENABLED: '1'
           PUB: ${{ vars.ROUSE_RELEASE_PUB }}
         run: |
