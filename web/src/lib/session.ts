@@ -96,3 +96,20 @@ export async function filesFetch<T>(fc: FilesConn, path: string, init: RequestIn
   if (!res.ok) throw new ApiError(j?.error?.code ?? 'files', j?.error?.message ?? `Files error (${res.status}).`, j?.error?.hint ?? '', res.status);
   return j as T;
 }
+
+const CHUNK = 4 << 20;
+/** sendFile uploads one file in chunks, resuming upload `id` where it stopped. Returns the path it was
+ * saved at, or null if `active` turned false before the end. */
+export async function sendFile(fc: FilesConn, dir: string, file: File, id: string, active: () => boolean, progress: (done: number) => void): Promise<string | null> {
+  const q = { path: dir, name: file.name, id };
+  let off = (await filesFetch<{ offset: number }>(fc, '/upload', {}, q)).offset;
+  for (;;) {
+    if (!active()) return null;
+    const chunk = file.slice(off, Math.min(file.size, off + CHUNK));
+    const r = await filesFetch<{ offset: number; done?: boolean; path?: string }>(fc, '/upload', { method: 'POST', body: chunk, headers: { 'Upload-Offset': String(off), 'Upload-Length': String(file.size), 'Content-Type': 'application/octet-stream' } }, q);
+    progress(r.offset);
+    if (r.done) return r.path ?? '';
+    if (r.offset <= off) throw new ApiError('files', `Couldn't send ${file.name}.`);
+    off = r.offset;
+  }
+}

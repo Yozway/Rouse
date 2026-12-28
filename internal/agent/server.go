@@ -313,7 +313,7 @@ func (a *Agent) FilesHandler() http.Handler {
 			writeJSON(w, 200, map[string]bool{"ok": true})
 			return
 		}
-		sb := &files.Sandbox{Roots: a.fileRoots()}
+		sb := &files.Sandbox{Roots: a.fileRoots(), Home: a.pasteHome}
 		sb.Handler(fs.ro).ServeHTTP(w, r)
 	})
 }

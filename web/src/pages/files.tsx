@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { Folder, File as FileIcon, FileText, Image, Upload, Download, Pencil, Trash, FolderPlus, RefreshCw, Pause, Play, X, FolderInput, Eye, EyeOff } from 'lucide-preact';
 import type { Device } from '../api/types';
-import { filesConn, filesFetch, filesURL, dropFiles, type FilesConn } from '../lib/session';
+import { filesConn, filesFetch, filesURL, dropFiles, sendFile, type FilesConn } from '../lib/session';
 import { Button, Sheet, TextField, Skeleton, EmptyState, ErrorState, Seg } from '../ui/kit';
 import { bytes, ago, abs } from '../lib/format';
 import { toast } from '../lib/toast';
@@ -19,21 +19,12 @@ const txtExt = /\.(txt|log|md|json|ya?ml|toml|ini|conf|cfg|csv|xml|html?|css|js|
 interface Up { id: string; dev: string; name: string; dir: string; size: number; done: number; state: 'queued' | 'up' | 'paused' | 'error' | 'done'; err?: string; file: File; }
 const uploads = signal<Up[]>([]);
 const setUp = (id: string, p: Partial<Up>) => { uploads.value = uploads.value.map((u) => (u.id === id ? { ...u, ...p } : u)); };
-const CHUNK = 4 << 20;
 
 async function runUpload(u: Up, fc: FilesConn, onDone: () => void) {
   setUp(u.id, { state: 'up', err: undefined });
-  const q = { path: u.dir, name: u.name, id: u.id };
   try {
-    let off = (await filesFetch<{ offset: number }>(fc, '/upload', {}, q)).offset;
-    while (off < u.size || (u.size === 0 && off === 0)) {
-      if (uploads.value.find((x) => x.id === u.id)?.state !== 'up') return;
-      const chunk = u.file.slice(off, Math.min(u.size, off + CHUNK));
-      await filesFetch(fc, '/upload', { method: 'POST', body: chunk, headers: { 'Upload-Offset': String(off), 'Upload-Length': String(u.size), 'Content-Type': 'application/octet-stream' } }, q);
-      off += chunk.size;
-      setUp(u.id, { done: off });
-      if (u.size === 0) break;
-    }
+    const active = () => uploads.value.find((x) => x.id === u.id)?.state === 'up';
+    if ((await sendFile(fc, u.dir, u.file, u.id, active, (done) => setUp(u.id, { done }))) == null) return;
     setUp(u.id, { state: 'done', done: u.size });
     onDone();
   } catch (e) { setUp(u.id, { state: 'error', err: (e as Error).message }); }

@@ -51,3 +51,6 @@ func resolveLinks(p string) (string, error) {
 	}
 	return s, nil
 }
+
+// ownLike does nothing: new folders inherit the person's access rights.
+func ownLike(p, ref string) {}

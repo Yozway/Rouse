@@ -26,6 +26,9 @@ var ErrOutside = errors.New("That location is outside the folders Rouse is allow
 // Sandbox resolves paths within a set of roots.
 type Sandbox struct {
 	Roots []string
+	// Home returns the home folder of the person using this device. Files
+	// pasted into remote control land in its Downloads folder.
+	Home func() (string, error)
 }
 
 // DefaultRoots: the user's home on desktops (plus all drives on Windows if
@@ -323,6 +326,18 @@ func (s *Sandbox) Handler(ro bool) http.Handler {
 			return
 		}
 		s.upload(w, r)
+	})
+	mux.HandleFunc("POST /paste", func(w http.ResponseWriter, r *http.Request) {
+		if ro {
+			writeErr(w, errors.New("You only have permission to view files on this device."))
+			return
+		}
+		dir, err := s.pasteDir()
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"path": dir})
 	})
 	mux.HandleFunc("POST /op", func(w http.ResponseWriter, r *http.Request) {
 		if ro {

@@ -5,6 +5,7 @@ import type { Device, Monitor as Mon } from '../api/types';
 import { R, has } from '../api/types';
 import { openWS } from '../lib/session';
 import { JpegDecoder, H264Decoder, h264Supported } from './decoder';
+import { ClipSync, writeLocal, sendPasted, isPasteKey, isCopyKey } from './clip';
 import { Button, Spinner, Menu, Sheet } from '../ui/kit';
 import { go } from '../lib/router';
 import { toast } from '../lib/toast';
@@ -51,6 +52,10 @@ export function Viewer({ d }: { d: Device }) {
   zoomRef.current = zoom;
   const [kbLocked, setKbLocked] = useState(false);
   const [dictate, setDictate] = useState(false);
+  const clip = useRef(new ClipSync());
+  const clipFiles = useRef(false); // the device can put files on its clipboard
+  const clipAck = useRef<((ok: boolean) => void) | null>(null);
+  const [xfer, setXfer] = useState<{ label: string; pct: number; cancel: () => void } | null>(null);
   const android = d.platform === 'android';
   const touch = isTouch();
   const ackT = useRef(new Map<number, number>());
@@ -89,7 +94,7 @@ export function Viewer({ d }: { d: Device }) {
         try { m = JSON.parse(ev.data); } catch { return; }
         switch (m.t) {
           case 'hello': {
-            setMons(m.monitors ?? []); setMon(m.mon ?? 0); setCodec(m.codec); setEncoder(m.encoder ?? ''); setReadOnly(!!m.readOnly);
+            setMons(m.monitors ?? []); setMon(m.mon ?? 0); setCodec(m.codec); setEncoder(m.encoder ?? ''); setReadOnly(!!m.readOnly); clipFiles.current = !!m.clipFiles;
             resize(m.w, m.h);
             dec?.close();
             dec = m.codec === 'h264' ? new H264Decoder(sink, () => sizeRef.current) : new JpegDecoder(sink);
@@ -99,7 +104,9 @@ export function Viewer({ d }: { d: Device }) {
           }
           case 'size': resize(m.w, m.h); break;
           case 'codec': dec?.close(); dec = new JpegDecoder(sink); setCodec('jpeg'); break;
-          case 'clip': setRemoteClip(m.text); navigator.clipboard?.writeText(m.text).catch(() => {}); break;
+          case 'clip': setRemoteClip(m.text); clip.current.remoteCopied(); writeLocal(m.text).then((ok) => { if (ok) clip.current.synced(m.text); }); break;
+          case 'clipchg': clip.current.remoteCopied(); break;
+          case 'clipfiles': clipAck.current?.(!!m.ok); clipAck.current = null; break;
           case 'stats': break;
           case 'error': setErr(m.message); setPhase('error'); break;
         }
@@ -175,14 +182,83 @@ export function Viewer({ d }: { d: Device }) {
     const kd = (e: KeyboardEvent) => {
       if (e.target === hidden.current) return;
       if (e.ctrlKey && e.altKey && e.shiftKey) { release(); el.blur(); toast('Keyboard released', 'info'); return; }
+      clip.current.input++;
+      if (isPasteKey(e)) {
+        const k = { code: e.code, meta: e.metaKey };
+        if (e.repeat || clip.current.useRemote()) { e.preventDefault(); if (!pasteT) pressPaste(k); return; }
+        // Not prevented: the browser answers with a "paste" event that carries this computer's
+        // clipboard. That works without permission prompts, also on plain http.
+        pasteKey = k; pasteT = window.setTimeout(() => { pasteT = 0; pasteKey = null; pressPaste(k); }, 300);
+        return;
+      }
+      if (isCopyKey(e)) clip.current.copyPressed();
       e.preventDefault();
       if (android) { if (e.key.length === 1) send({ t: 'text', s: e.key }); else send({ t: 'kd', code: e.code }); return; }
       held.add(e.code); send({ t: 'kd', code: e.code });
     };
     const ku = (e: KeyboardEvent) => { if (e.target === hidden.current || android) return; e.preventDefault(); held.delete(e.code); send({ t: 'ku', code: e.code }); };
     const release = () => { for (const c of held) send({ t: 'ku', code: c }); held.clear(); };
+    // Presses the paste shortcut on the remote: Cmd on a Mac, Ctrl elsewhere, whatever this keyboard uses.
+    const pressPaste = (k: { code: string; meta: boolean } | null) => {
+      if (android) return;
+      const mac = d.platform === 'darwin';
+      const want = mac ? 'Meta' : 'Control', other = mac ? 'Control' : 'Meta';
+      if (k && k.code !== 'KeyV' && !mac) { key(k.code); return; } // Shift+Insert, Shift is already down
+      const down = held.has(want + 'Left') || held.has(want + 'Right');
+      if (!down) send({ t: 'kd', code: want + 'Left' });
+      for (const s of ['Left', 'Right']) if (held.delete(other + s)) send({ t: 'ku', code: other + s });
+      key('KeyV');
+      if (!down) send({ t: 'ku', code: want + 'Left' });
+    };
+    let pasteKey: { code: string; meta: boolean } | null = null, pasteT = 0, gone = false;
+    const onPaste = async (e: ClipboardEvent) => {
+      const k = pasteKey;
+      if (!k || !e.clipboardData) return; // typed into a text box, or not ours
+      e.preventDefault(); clearTimeout(pasteT); pasteT = 0; pasteKey = null;
+      const c = clip.current;
+      const text = e.clipboardData.getData('text/plain');
+      if (text) {
+        if (android) { send({ t: 'clip', text }); send({ t: 'text', s: text }); return; }
+        if (!c.isNew(text)) { pressPaste(k); return; }
+        if (new Blob([text]).size >= 1 << 20) { toast('That text is too long to paste (over 1 MB). Send it as a file instead.', 'error'); return; }
+        send({ t: 'clip', text }); c.synced(text); c.remoteCopied(); pressPaste(k);
+        return;
+      }
+      const items = Array.from(e.clipboardData.items);
+      const folder = items.some((i) => i.webkitGetAsEntry?.()?.isDirectory);
+      const files = Array.from(e.clipboardData.files); // only readable during this event
+      if (folder) { toast("Folders can't be pasted. Zip the folder first, or copy the files inside it.", 'info'); return; }
+      if (!files.length) { pressPaste(k); return; }
+      if (c.takeReady(files)) { pressPaste(k); return; }
+      if (c.busy) { toast('Still sending the last files.', 'info'); return; }
+      if (!has(d.rights, R.Files)) { toast(`You don't have permission to send files to ${d.name}.`, 'error'); return; }
+      let on = true;
+      c.busy = true;
+      const label = files.length === 1 ? files[0].name : `${files.length} files`;
+      const show = (p: number) => { if (on && !gone) setXfer({ label, pct: p, cancel: () => { on = false; setXfer(null); } }); };
+      show(0);
+      const before = c.input;
+      try {
+        const paths = await sendPasted(d, files, () => on && !gone, show);
+        if (!paths || gone) return;
+        const ok = clipFiles.current && await new Promise<boolean>((res) => {
+          clipAck.current = res; setTimeout(() => res(false), 10_000);
+          send({ t: 'clipfiles', paths });
+        });
+        if (gone) return;
+        if (!ok) { toast(`Sent ${label}. Look in Downloads › Rouse on ${d.name}.`); return; }
+        // This computer still has the newest copy: pasting again sends the files again, because
+        // pasting into a folder moves them there.
+        if (c.input === before) pressPaste(null);
+        else { c.setReady(files); toast(`Sent ${label}. Press Ctrl+V to paste on ${d.name}.`); }
+      } catch (x) { if (on && !gone && (x as { code?: string }).code !== 'cancelled') toast((x as Error).message, 'error'); }
+      finally { c.busy = false; if (!gone) { setXfer(null); if (document.activeElement === document.body) el.focus(); } }
+    };
+    const click = () => { clip.current.input++; };
+    const away = () => clip.current.maybeLocal(); // they may copy something in another window
+    document.addEventListener('paste', onPaste); el.addEventListener('pointerdown', click); window.addEventListener('blur', away);
     el.addEventListener('keydown', kd); el.addEventListener('keyup', ku); el.addEventListener('blur', release);
-    return () => { release(); el.removeEventListener('keydown', kd); el.removeEventListener('keyup', ku); el.removeEventListener('blur', release); };
+    return () => { gone = true; clearTimeout(pasteT); document.removeEventListener('paste', onPaste); el.removeEventListener('pointerdown', click); window.removeEventListener('blur', away); release(); el.removeEventListener('keydown', kd); el.removeEventListener('keyup', ku); el.removeEventListener('blur', release); };
   }, [phase, readOnly]);
 
   // Pointer input.
@@ -300,8 +376,11 @@ export function Viewer({ d }: { d: Device }) {
     await kb.lock(); setKbLocked(true); toast('System keys like Alt+Tab now go to ' + d.name, 'info');
   };
   const sendClip = async () => {
-    try { const t = await navigator.clipboard.readText(); send({ t: 'clip', text: t }); toast('Clipboard sent'); }
-    catch { const t = prompt('Paste the text to send to ' + d.name); if (t) { send({ t: 'clip', text: t }); toast('Clipboard sent'); } }
+    try { const t = await navigator.clipboard.readText(); send({ t: 'clip', text: t }); clip.current.synced(t); clip.current.remoteCopied(); toast('Clipboard sent'); }
+    catch {
+      if (!touch) { toast(`Click the remote screen and press ${/Mac/.test(navigator.platform) ? '⌘V' : 'Ctrl+V'}. It pastes what you copied here.`, 'info'); screen.current?.focus(); return; }
+      const t = prompt('Paste the text to send to ' + d.name); if (t) { send({ t: 'clip', text: t }); toast('Clipboard sent'); }
+    }
   };
   const key = (code: string) => { send({ t: 'kd', code }); send({ t: 'ku', code }); };
   const combo = (...codes: string[]) => { codes.forEach((c) => send({ t: 'kd', code: c })); [...codes].reverse().forEach((c) => send({ t: 'ku', code: c })); };
@@ -338,6 +417,7 @@ export function Viewer({ d }: { d: Device }) {
           </div>
         )}
         {phase === 'live' && !touch && !readOnly && <div class="hint-exit">Exit control: Ctrl+Alt+Shift</div>}
+        {phase === 'live' && xfer && <div class="xfer" role="status"><span class="trunc">Sending {xfer.label}</span><b class="num">{Math.round(xfer.pct)}%</b><button onClick={xfer.cancel}>Cancel</button></div>}
         {phase === 'live' && readOnly && <div class="hint-exit">View only</div>}
         {phase !== 'live' && (
           <div class="connect" aria-live="polite">

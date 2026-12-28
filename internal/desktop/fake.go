@@ -16,7 +16,10 @@ type Fake struct {
 	W, H int
 	x, y int
 	clip string
-	Keys []string
+	seq  uint32
+	// Files last put on the clipboard.
+	Files []string
+	Keys  []string
 }
 
 func NewFake() *Fake { return &Fake{W: 1280, H: 720} }
@@ -62,5 +65,23 @@ func (f *Fake) GetClipboard() (string, error) {
 	defer f.mu.Unlock()
 	return f.clip, nil
 }
-func (f *Fake) SetClipboard(s string) error { f.mu.Lock(); f.clip = s; f.mu.Unlock(); return nil }
-func (f *Fake) Close()                      {}
+func (f *Fake) SetClipboard(s string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.clip, f.Files = s, nil
+	f.seq++
+	return nil
+}
+func (f *Fake) SetClipboardFiles(paths []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.clip, f.Files = "", paths
+	f.seq++
+	return nil
+}
+func (f *Fake) ClipboardState() (uint32, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.seq, f.clip == "" && len(f.Files) == 0
+}
+func (f *Fake) Close() {}

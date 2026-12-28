@@ -23,7 +23,7 @@ Rouse is a free, open-source, self-hosted control center for **your own** comput
 |---|---|
 | ⏻ **Wake** | Turn on PCs that are off or asleep (Wake-on-LAN), even when you're away from home |
 | 📈 **Monitor** | Live CPU, GPU, RAM, temperatures, disks, network, battery, and uptime |
-| 🖥️ **Take control** | Full remote desktop with mouse, keyboard and clipboard. Phone-friendly trackpad mode |
+| 🖥️ **Take control** | Full remote desktop with mouse and keyboard. Copy on your computer, Ctrl+V on the remote one: text, screenshots, files. Phone-friendly trackpad mode |
 | ⌨️ **Terminal** | A real shell (PowerShell, bash, zsh) right in your browser |
 | 📁 **Files** | Browse, upload, and download, with resumable transfers |
 | 🔌 **Power** | Sleep, restart, shut down, lock |

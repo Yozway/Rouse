@@ -28,11 +28,15 @@ func defaultFileRoots(termUser string) []string {
 			return []string{"/storage/emulated/0"}
 		}
 	}
-	home := ""
+	return files.DefaultRoots(userHome(termUser))
+}
+
+// userHome is the home folder of the terminal user, or "".
+func userHome(termUser string) string {
 	if termUser != "" {
 		if u, err := user.Lookup(termUser); err == nil {
-			home = u.HomeDir
+			return u.HomeDir
 		}
 	}
-	return files.DefaultRoots(home)
+	return ""
 }
