@@ -5,22 +5,58 @@ on:
 permissions:
   contents: read
 jobs:
-  mac:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26-intel]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Build both Mac binaries with screen capture
+      - name: Build
         env: { GOOS: darwin, CGO_ENABLED: '1', MACOSX_DEPLOYMENT_TARGET: '13.0' }
         run: |
           GOARCH=arm64 CC="clang -arch arm64" go build -trimpath -o dist/rouse-darwin-arm64 ./cmd/rouse
           GOARCH=amd64 CC="clang -arch x86_64" go build -trimpath -o dist/rouse-darwin-amd64 ./cmd/rouse
           for a in arm64 amd64; do vtool -show-build dist/rouse-darwin-$a; codesign -dv dist/rouse-darwin-$a 2>&1 || true; done
           ./dist/rouse-darwin-amd64 version
+  tailscale:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - name: How the real Mac app answers
+        run: |
+          brew install --cask tailscale-app >/dev/null 2>&1 || true
+          T=/Applications/Tailscale.app/Contents/MacOS/Tailscale; U=$(id -u)
+          ls -la /Library/Tailscale /usr/local/bin/tailscale 2>&1 || true
+          stat -f 'console owner %u' /dev/console; echo "me $U"
+          pgrep -lf Tailscale || true
+          cat > /tmp/try.py <<'P'
+          import subprocess,sys,time
+          a=sys.argv[1:]; t=time.time()
+          p=subprocess.Popen(a,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+          try: o,_=p.communicate(timeout=12); r='exit %d'%p.returncode
+          except subprocess.TimeoutExpired:
+              r='HUNG'
+              if '-s' in ''.join(a[:0]) or True:
+                  q=subprocess.run("pgrep -n -f 'MacOS/Tailscale (version|status)'",shell=True,capture_output=True,text=True).stdout.strip()
+                  if q: print(subprocess.run("sudo sample %s 1 2>/dev/null | sed -n '/Call graph/,/Total number/p' | head -45"%q,shell=True,capture_output=True,text=True).stdout)
+              subprocess.run(['sudo','pkill','-f','MacOS/Tailscale (version|status)']); o=b''
+          print('==',' '.join(a),'->',r,'%.1fs'%(time.time()-t)); print(o.decode()[:500],flush=True)
+          P
+          try() { python3 /tmp/try.py "$@"; }
+          try env -i TAILSCALE_BE_CLI=1 $T version
+          try env -i HOME=$HOME TAILSCALE_BE_CLI=1 $T version
+          try env TAILSCALE_BE_CLI=1 $T status --json
+          try sudo env -i TAILSCALE_BE_CLI=1 $T version
+          try sudo env -i HOME=/var/root TAILSCALE_BE_CLI=1 $T version
+          try sudo env -i HOME=/var/root TAILSCALE_BE_CLI=1 $T status --json
+          try sudo launchctl asuser $U /usr/bin/sudo -n -u "#$U" /usr/bin/env TAILSCALE_BE_CLI=1 $T version
+          try sudo launchctl asuser $U /usr/bin/sudo -n -u "#$U" /usr/bin/env TAILSCALE_BE_CLI=1 $T status --json
+          echo "--- app closed"; pkill -x Tailscale; sleep 2
+          try env TAILSCALE_BE_CLI=1 $T version
+          try sudo env -i HOME=/var/root TAILSCALE_BE_CLI=1 $T version
+          echo "--- open source CLI against the app"
+          brew install tailscale >/dev/null 2>&1; B=$(brew --prefix)/bin/tailscale
+          try env -i HOME=$HOME $B status --json
+          try sudo env -i $B status --json
