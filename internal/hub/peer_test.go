@@ -203,3 +203,33 @@ func between(s, a, b string) string {
 	}
 	return ""
 }
+
+// GitHub sign-ins look like name@github; they work like any other account.
+func TestPeerGitHubAccount(t *testing.T) {
+	h, _ := peerHub(t, "mac", &tailnet.Fake{
+		St: &tailnet.Status{Self: tailnet.Node{ID: "n1", Name: "mac", UserID: 7, Login: "Octocat@github", IsSelf: true}},
+		Who: map[string]*tailnet.Identity{
+			"100.64.0.2": {Login: "Octocat@github", UserID: 7, Node: "iphone"},
+		},
+	})
+	for _, ip := range []string{"100.64.0.2", "127.0.0.1"} {
+		if code, body := tsLogin(h, ip, nil); code != 200 || !strings.Contains(body, `"role":"owner"`) {
+			t.Fatalf("GitHub account from %s: %d %s", ip, code, body)
+		}
+	}
+}
+
+// noTailscale is a device whose Rouse can't ask Tailscale anything.
+type noTailscale struct{ tailnet.Fake }
+
+func (*noTailscale) WhoIs(context.Context, string) (*tailnet.Identity, error) {
+	return nil, tailnet.ErrUnavailable
+}
+
+// The caller did nothing wrong then, so don't tell them to fix their Tailscale.
+func TestPeerTailscaleUnavailable(t *testing.T) {
+	h, _ := peerHub(t, "mac", &noTailscale{})
+	if code, body := tsLogin(h, "100.64.0.2", nil); code != 503 || !strings.Contains(body, "tailscale_off") {
+		t.Fatalf("%d %s", code, body)
+	}
+}

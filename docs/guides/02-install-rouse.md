@@ -8,7 +8,7 @@ Do this on every device. Each one must already have **Tailscale connected with y
 | 🐧 **Linux / Raspberry Pi** | In a terminal: `curl -fsSL https://github.com/Yozway/Rouse/releases/latest/download/install.sh \| sudo sh` |
 | 🍎 **Mac** | In Terminal, the same command as Linux. Then see [Mac notes](05-add-mac.md) for screen-sharing permissions. |
 | 📱 **Android** | Download **[rouse-android.apk](https://github.com/Yozway/Rouse/releases/latest/download/rouse-android.apk)** on the phone, install it, open it and pick **Use Rouse on this phone**. Follow the checklist. |
-| 📱 **iPhone / iPad** | Nothing to install. Use the dashboard in Safari (below). |
+| 📱 **iPhone / iPad** | Nothing to install: there is no iPhone app. Install Rouse on at least one computer or Android phone, keep that device on, and open its dashboard in Safari (below). An iPhone can control your devices but can't be controlled. |
 
 That's all. No codes, no passwords.
 

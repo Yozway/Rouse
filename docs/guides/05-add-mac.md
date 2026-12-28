@@ -13,6 +13,8 @@ The installer puts **Rouse.app** in Applications (so macOS permissions have a na
 
 **Smoother video (optional):** `brew install ffmpeg`, then restart Rouse. Remote desktop then uses H.264 with Apple's VideoToolbox.
 
+**Any Tailscale works:** the App Store app, the download from tailscale.com, or Homebrew. If you can't sign in to Rouse on the Mac, run `sudo rouse doctor` in Terminal; it says whether Rouse can reach Tailscale.
+
 ## Allow remote control (one time)
 
 macOS requires you to approve two permissions **on the Mac itself**. Do this before you leave home.

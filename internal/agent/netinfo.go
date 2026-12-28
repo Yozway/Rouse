@@ -2,15 +2,14 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"net"
 	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/yozway/rouse/internal/proto"
+	"github.com/yozway/rouse/internal/tailnet"
 	"github.com/yozway/rouse/internal/wol"
 )
 
@@ -98,27 +97,10 @@ func magicDNS() string {
 		return magicCache.val
 	}
 	magicCache.at = time.Now()
-	bin := "tailscale"
-	if runtime.GOOS == "windows" {
-		bin = `C:\Program Files\Tailscale\tailscale.exe`
-	} else if runtime.GOOS == "darwin" {
-		if _, err := os.Stat("/Applications/Tailscale.app/Contents/MacOS/Tailscale"); err == nil {
-			bin = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-		}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, bin, "status", "--self", "--peers=false", "--json").Output()
-	if err != nil {
-		return magicCache.val
-	}
-	var st struct {
-		Self struct {
-			DNSName string `json:"DNSName"`
-		} `json:"Self"`
-	}
-	if json.Unmarshal(out, &st) == nil {
-		magicCache.val = strings.TrimSuffix(st.Self.DNSName, ".")
+	if st, err := tailnet.Shared().Status(ctx); err == nil {
+		magicCache.val = st.Self.DNSName
 	}
 	return magicCache.val
 }
