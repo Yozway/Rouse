@@ -1,0 +1,36 @@
+name: Mac probe (temporary)
+on:
+  push:
+    branches: [claude/project-thread-y977ht]
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build both Mac binaries with screen capture
+        env: { GOOS: darwin, CGO_ENABLED: '1' }
+        run: |
+          GOARCH=arm64 CC="clang -arch arm64" go build -trimpath -o dist/rouse-darwin-arm64 ./cmd/rouse
+          GOARCH=amd64 CC="clang -arch x86_64" go build -trimpath -o dist/rouse-darwin-amd64 ./cmd/rouse
+          file dist/*
+      - run: go vet ./... && go test ./...
+      - name: Real Tailscale Mac app, as a service sees it
+        continue-on-error: true
+        run: |
+          brew install --cask tailscale-app || true
+          T=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+          ls -l "$T"
+          try() { echo "== $*"; ( "$@" & p=$!; ( sleep 10; kill $p 2>/dev/null ) & wait $p; echo "exit $?" ) 2>&1 | head -20; }
+          try sudo env -i "$T" version
+          try sudo env -i TAILSCALE_BE_CLI=1 "$T" version
+          try sudo env -i TAILSCALE_BE_CLI=1 "$T" status --json
