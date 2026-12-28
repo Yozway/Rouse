@@ -161,7 +161,8 @@ jobs:
   # failed jobs" on the run: it only touches the Mac files.
   macos:
     needs: publish
-    runs-on: macos-latest
+    # macos-latest (Apple silicon) often never gets a machine; the Intel one does. It builds both.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -174,14 +175,15 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Build (Apple Silicon, and Intel cross-compiled)
+      - name: Build (Intel, and Apple Silicon cross-compiled)
         env:
           GOOS: darwin
+          MACOSX_DEPLOYMENT_TARGET: '13.0' # oldest macOS we support, not the runner's
           CGO_ENABLED: '1'
           PUB: ${{ vars.ROUSE_RELEASE_PUB }}
         run: |
           flags="-s -w -X main.version=${REL} -X github.com/yozway/rouse/internal/agent.ReleasePubKey=${PUB}"
-          GOARCH=arm64 go build -trimpath -ldflags "$flags" -o dist/rouse-darwin-arm64 ./cmd/rouse
+          GOARCH=arm64 CC="clang -arch arm64" go build -trimpath -ldflags "$flags" -o dist/rouse-darwin-arm64 ./cmd/rouse
           GOARCH=amd64 CC="clang -arch x86_64" go build -trimpath -ldflags "$flags" -o dist/rouse-darwin-amd64 ./cmd/rouse
           file dist/rouse-darwin-*
       - uses: actions/attest-build-provenance@v2
