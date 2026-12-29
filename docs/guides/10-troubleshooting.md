@@ -6,7 +6,7 @@
 1. Is **Tailscale connected** on the device you're holding, with **your** account? Open the Tailscale app and check.
 2. Is the device you're opening **on**? Try another one's address: `http://<device-name>:8765`, or `http://localhost:8765` on a PC with Rouse.
 3. "isn't allowed to use this Rouse": the device you're holding is signed in to a different Tailscale account. Switch accounts, or have the owner add that login in **Settings → People**.
-4. "can't check who you are with Tailscale", or a Mac says "Tailscale isn't running on this device" although it's connected: update Rouse on **that** device to v0.11.1 or newer by running the install command again. Older versions couldn't talk to Tailscale's Mac app. Still there? Run `sudo rouse doctor` on it.
+4. "can't check who you are with Tailscale", or a Mac says "Tailscale isn't running on this device" although it's connected: update Rouse on **that** device to v0.11.2 or newer by running the install command again. Older versions couldn't talk to Tailscale's Mac app. Still there? Run `sudo rouse doctor` on it.
 5. **iPhone:** type the whole address, with `http://` and `:8765`. It must be the name of a device that has Rouse, not the iPhone's own name.
 6. Android stopped after a while? Battery optimization was probably turned back on, or your phone brand needs extra steps. Open Rouse → Checklist.
 

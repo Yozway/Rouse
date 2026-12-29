@@ -76,6 +76,7 @@ type CLI struct {
 type command struct {
 	argv []string // program, then any arguments that come before tailscale's own
 	uid  int      // run as this user; 0 = as ourselves
+	api  string   // instead of a program: folder describing Tailscale's local API
 }
 
 type whoEntry struct {
@@ -119,6 +120,9 @@ const cliEnv = "TAILSCALE_BE_CLI=1"
 func (c command) run(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
+	if c.api != "" {
+		return callAPI(ctx, c.api, args)
+	}
 	argv := append(append([]string(nil), c.argv...), args...)
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = append(os.Environ(), cliEnv)

@@ -14,6 +14,11 @@ const macApp = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 // doesn't have Homebrew's folders in its PATH, so they are spelled out.
 func macCommands() []command {
 	var cs []command
+	// Asking the app's local API needs no second copy of the app, which can hang
+	// when it's started by a service. Root may read what it takes.
+	if _, err := os.Lstat(macAPIDir + "/ipnport"); err == nil && os.Geteuid() == 0 {
+		cs = append(cs, command{api: macAPIDir})
+	}
 	if _, err := os.Stat(macApp); err == nil {
 		cs = append(cs, command{argv: []string{macApp}})
 		// The App Store version runs as the person at the screen and may not
@@ -44,9 +49,13 @@ func ownerOf(path string) int {
 func consoleUser() int { return ownerOf("/dev/console") }
 
 // runAs runs a program that belongs to a user (Homebrew's do) as that user:
-// root must not run a file someone else can replace.
+// root must not run a file someone else can replace. If it takes too long,
+// everything it started is stopped with it: the Mac app can hang for good when
+// Tailscale isn't set up yet, and we ask again every few seconds.
 func runAs(c *exec.Cmd, uid int) {
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if uid != 0 && os.Geteuid() == 0 {
-		c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: 20}} // 20 = staff
+		c.SysProcAttr.Credential = &syscall.Credential{Uid: uint32(uid), Gid: 20} // 20 = staff
 	}
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 }
